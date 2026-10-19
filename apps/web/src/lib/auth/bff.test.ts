@@ -301,6 +301,30 @@ test('expired transactions fail before code redemption', async () => {
   assert.equal(context.tokenCalls(), 0);
 });
 
+test('API and BFF clocks may differ by at most thirty seconds', async () => {
+  for (const [skew, accepted] of [
+    [30000, true],
+    [31000, false],
+  ] as const) {
+    const context = await fixture();
+    const start = await context.begin();
+    for (const transaction of context.transactions.values()) transaction.createdAt += skew;
+    const outcome = context.bff.finishSignIn(start.callback, start.cookie.value);
+    if (accepted) await outcome;
+    else await assert.rejects(outcome, AuthError);
+
+    if (accepted) {
+      const handle = [...context.sessions.keys()][0];
+      const session = context.sessions.get(handle)!;
+      session.createdAt += skew;
+      const cookieHandle = (await outcome).cookie.value;
+      assert.equal((await context.bff.sessionStatus(cookieHandle)).status, 'signed-in');
+      session.createdAt += 1000;
+      assert.equal((await context.bff.sessionStatus(cookieHandle)).status, 'signed-out');
+    }
+  }
+});
+
 test('ID token signature, nonce, audience, issuer, tenant and object identity are verified', async () => {
   for (const options of [
     { badSignature: true },

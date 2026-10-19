@@ -5,6 +5,7 @@ import type { EnabledAuthConfiguration } from './configuration.ts';
 
 const transactionLifetime = 5 * 60 * 1000;
 const sessionLifetime = 15 * 60 * 1000;
+const clockSkew = 30 * 1000;
 const handlePattern = /^[A-Za-z0-9_-]{43}$/;
 const identityPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -223,7 +224,7 @@ export async function createBff({
         !transaction ||
         !Number.isFinite(transaction.createdAt) ||
         !Number.isFinite(transaction.expiresAt) ||
-        transaction.createdAt > now() ||
+        transaction.createdAt > now() + clockSkew ||
         transaction.expiresAt <= now() ||
         transaction.expiresAt - transaction.createdAt > transactionLifetime
       ) {
@@ -302,7 +303,7 @@ export async function createBff({
         if (
           !Number.isFinite(session.createdAt) ||
           !Number.isFinite(session.expiresAt) ||
-          session.createdAt > now() ||
+          session.createdAt > now() + clockSkew ||
           session.expiresAt <= now() ||
           session.expiresAt - session.createdAt > sessionLifetime ||
           session.tenantId !== configuration.tenantId
