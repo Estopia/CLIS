@@ -1,0 +1,88 @@
+using System.Security.Cryptography;
+using System.Text;
+using Clis.Application.Access;
+using Clis.Infrastructure.Access;
+
+namespace Clis.Integration.Tests;
+
+public sealed class EnvelopeSecretProtectorTests
+{
+    private static readonly byte[] Secret = Encoding.UTF8.GetBytes("synthetic-access-token-value");
+
+    [Fact]
+    public async Task Round_trips_and_does_not_store_plaintext_or_the_key()
+    {
+        var wrapper = new TestKeyWrapper();
+        var protector = new EnvelopeSecretProtector(wrapper);
+        var protectedSecret = await protector.ProtectAsync(Secret, "access.session|a|v1", default);
+
+        Assert.DoesNotContain("synthetic-access-token", Encoding.UTF8.GetString(protectedSecret.Ciphertext));
+        Assert.Equal(Secret.Length, protectedSecret.Ciphertext.Length);
+        Assert.Equal(12, protectedSecret.Nonce.Length);
+        Assert.Equal(16, protectedSecret.Tag.Length);
+        Assert.Equal("test-key-v1", protectedSecret.WrappedKey.KeyVersion);
+        Assert.Equal(Secret, await protector.UnprotectAsync(protectedSecret, "access.session|a|v1", default));
+    }
+
+    [Fact]
+    public async Task Every_protection_uses_a_fresh_key_and_nonce()
+    {
+        var protector = new EnvelopeSecretProtector(new TestKeyWrapper());
+        var first = await protector.ProtectAsync(Secret, "p", default);
+        var second = await protector.ProtectAsync(Secret, "p", default);
+        Assert.NotEqual(first.Nonce, second.Nonce);
+        Assert.NotEqual(first.WrappedKey.Value, second.WrappedKey.Value);
+        Assert.NotEqual(first.Ciphertext, second.Ciphertext);
+    }
+
+    [Fact]
+    public async Task A_different_purpose_or_tampering_is_rejected_as_unavailable()
+    {
+        var protector = new EnvelopeSecretProtector(new TestKeyWrapper());
+        var sealedSecret = await protector.ProtectAsync(Secret, "access.session|a|v1", default);
+
+        await Assert.ThrowsAsync<AccessStoreUnavailableException>(() =>
+            protector.UnprotectAsync(sealedSecret, "access.session|b|v1", default));
+
+        var tampered = sealedSecret with { Ciphertext = [.. sealedSecret.Ciphertext] };
+        tampered.Ciphertext[0] ^= 1;
+        await Assert.ThrowsAsync<AccessStoreUnavailableException>(() =>
+            protector.UnprotectAsync(tampered, "access.session|a|v1", default));
+    }
+
+    [Fact]
+    public async Task Key_service_failures_surface_only_as_unavailable()
+    {
+        var wrapper = new TestKeyWrapper { Fail = true };
+        var protector = new EnvelopeSecretProtector(wrapper);
+        var error = await Assert.ThrowsAsync<AccessStoreUnavailableException>(() => protector.ProtectAsync(Secret, "p", default));
+        Assert.DoesNotContain("synthetic-key-service-detail", error.ToString());
+    }
+
+    private sealed class TestKeyWrapper : IKeyWrapper
+    {
+        private readonly byte[] keyEncryptionKey = RandomNumberGenerator.GetBytes(32);
+        public bool Fail { get; init; }
+
+        public Task<WrappedKey> WrapAsync(byte[] dataKey, CancellationToken cancellationToken)
+        {
+            if (Fail) throw new InvalidOperationException("synthetic-key-service-detail");
+            var nonce = RandomNumberGenerator.GetBytes(12);
+            var ciphertext = new byte[dataKey.Length];
+            var tag = new byte[16];
+            using var aes = new AesGcm(keyEncryptionKey, 16);
+            aes.Encrypt(nonce, dataKey, ciphertext, tag);
+            return Task.FromResult(new WrappedKey([.. nonce, .. tag, .. ciphertext], "test-key-v1"));
+        }
+
+        public Task<byte[]> UnwrapAsync(WrappedKey key, CancellationToken cancellationToken)
+        {
+            if (Fail) throw new InvalidOperationException("synthetic-key-service-detail");
+            var value = key.Value;
+            var plaintext = new byte[value.Length - 28];
+            using var aes = new AesGcm(keyEncryptionKey, 16);
+            aes.Decrypt(value[..12], value[28..], value[12..28], plaintext);
+            return Task.FromResult(plaintext);
+        }
+    }
+}
