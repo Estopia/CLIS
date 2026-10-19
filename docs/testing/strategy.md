@@ -36,7 +36,7 @@ Live login, directory account revocation, browser sessions and SQL-backed isolat
 remain unverified. Run the slice with
 `node scripts/dotnet.mjs test backend/tests/Clis.Integration.Tests --filter FullyQualifiedName~AccessControlTests`.
 
-The web suite currently has 44 tests, including 32 authentication configuration,
+The web suite currently has 58 tests, including 46 authentication configuration,
 protocol and route tests. The issuer fixture uses ephemeral RSA keys, verifies
 the real client-assertion signature and forbids unknown network requests. It
 exercises state/nonce/PKCE, signed ID-token validation, callback replay and
@@ -72,6 +72,18 @@ Web CI uses Node 24, pnpm from the root `packageManager`, a frozen lockfile inst
 ## Deferred Tests
 
 Add tests with implemented behaviour, not placeholder assertions. Connected authentication still needs authorised live Entra login and browser session/expiry/CSRF evidence; local token and membership checks do not replace these. Clinical workflows need traceability, correction history, validation decisions and failure/override paths. Future FHIR/HL7 and analyser adapters need explicit contract fixtures and reconciliation tests.
+
+The API-owned access store adds backend suites covering digest rules, envelope
+encryption, delegated-token and workload-token validation, the internal endpoints
+and the BFF client; the Debug and Release backend runs both pass 12 Domain, 9
+Application and 180 Integration tests. Startup-rejection tests use a
+`StartupRejection` helper because `WebApplicationFactory` can surface
+`ObjectDisposedException` instead of the validator's failure in about 3% of
+starts (11 of 358 measured). SQL-backed suites for the transaction lifecycle,
+concurrency and membership do **not exist yet**. When Task 7 lands they are
+planned to run only with `CLIS_SQL_TESTS=required` and
+`CLIS_TEST_SQL_CONNECTION` set, to be reported as skipped (never passed) when off,
+and to fail when required but unconfigured. Nothing reads these variables today.
 
 SQL-provider tests are deferred until a real schema/query exists and an appropriate SQL Server test platform is agreed. Do not substitute an EF in-memory provider and claim SQL semantics, transactions or constraints are covered. Testcontainers or a macOS database workaround is not a bootstrap requirement.
 

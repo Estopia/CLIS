@@ -1,6 +1,6 @@
 # API-Owned Access Store Design
 
-**Status:** Proposed for user review; not an implementation authorisation.
+**Status:** Approved by the user on 19 October 2026. Implementation of the local, ungated parts was separately authorised the same day; SQL persistence and membership remain gated.
 **Date:** 19 October 2026
 **Scope:** Durable browser-session and laboratory-membership storage for the
 local Access Completion milestone. Synthetic data only. Early Development; not

@@ -172,6 +172,64 @@ redaction in development, proxy, hosting and diagnostic logs, plus bounded login
 rate limits. Do not enable Entra sign-in or start clinical endpoints on the
 strength of synthetic issuer tests.
 
+## API-Owned Access Store On 19 October 2026
+
+The user approved the [API-owned access store design](../../superpowers/specs/2026-10-19-api-owned-access-store-design.md).
+The .NET API is the sole owner of durable sign-in transaction, session and
+membership state. The Next.js BFF keeps OpenID Connect and the opaque cookie, and
+reaches that state only through `AccessStoreClient`, which implements the
+existing `AuthStore` contract over HTTPS to `/internal/v1/access/*`. Next.js
+holds no SQL driver, connection string or database permission.
+
+Implemented and tested locally (plan Tasks 1-6):
+
+- Contracts and ports: SHA-256 hex digests as the only lookup keys, fixed
+  lifetimes (transactions five minutes, sessions fifteen minutes) and
+  `IAccessSessionStore` with an `AccessStoreUnavailableException` failure model.
+- Envelope encryption: AES-256-GCM with a fresh data key per record, bound to a
+  purpose string as associated data, behind an `IKeyWrapper` port. **No
+  production key wrapper exists**; the key provider is a separate approval.
+- A separate workload identity scheme for the BFF with its own app role, an
+  approved-caller list disjoint from the user caller list (compared as parsed
+  GUIDs) and no `scp`. A user token, ID token or workload token never stands in
+  for the other.
+- Dual-identity completion: the BFF sends the workload token in `Authorization`
+  and the delegated user token in the body. The API validates the user token
+  independently with the same rules as the user scheme and derives the subject
+  from it. Create, claim, cancel, read and delete need the workload identity and
+  an exact digest only.
+- Endpoints: all `/internal/v1/access/*` routes require the workload policy, are
+  rate limited per workload caller, send `Cache-Control: no-store`, validate
+  digests before any store call and map store, key or metadata outages to 503
+  with no detail. Session lifetime is capped at fifteen minutes. The API never
+  returns the raw session handle.
+- The shipped store is `UnavailableAccessSessionStore`, which throws on every
+  call. No default path can mint a session. `AccessStore:Enabled` defaults to
+  false, as do `AzureAd:Enabled` and `Persistence:Enabled`.
+- `AccessStoreClient` accepts only the exact success status of each operation,
+  never echoes tokens or Problem Details into errors, rejects a base URL with a
+  path and is not wired into any runtime route.
+
+Transaction states are `Pending`, `Claimed`, `Completed`, `Cancelled` and expired.
+Completion and cancellation serialise on the transaction. If cancellation wins,
+completion cannot create a session; if completion commits first, cancellation
+revokes the linked session. A repeated claim or completion returns a generic
+conflict, never a cookie. These outcomes are specified and covered by the BFF
+contract tests, but **a durable implementation does not exist yet**.
+
+**Not implemented, gated:** plan Task 7 (SQL schema, migrations and
+`SqlAccessSessionStore`) needs an approved x64 SQL Server test host and
+`CLIS_TEST_SQL_CONNECTION` (Gate A). Task 8 (membership grants and append-only
+events) needs an approved purpose, legal basis and retention schedule (Gate B).
+Task 9 (expired-row cleanup) depends on Task 7. The runnable membership provider
+therefore still denies all access, and atomicity across API instances is a
+requirement that no provider has yet demonstrated.
+
+Not covered by any approval yet: private workload credentials, the API app role,
+consent and assignment in Entra, the key-management provider, local HTTPS and the
+exact Entra redirect change, runtime wiring of the BFF engine, an operator
+front-end for grants and live sign-in.
+
 References: [Microsoft JWT bearer guidance](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0),
 [openid-client](https://github.com/panva/openid-client),
 [Entra access tokens](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens),

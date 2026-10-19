@@ -96,6 +96,16 @@ node scripts/dotnet.mjs build backend/CLIS.sln --configuration Release --no-rest
 node scripts/dotnet.mjs test backend/CLIS.sln --configuration Release --no-build
 ```
 
+## Planned SQL Test Environment
+
+No SQL-backed tests or migrations exist yet. When the access-store SQL provider
+is implemented, its suites are planned to need `CLIS_SQL_TESTS=required` and
+`CLIS_TEST_SQL_CONNECTION`. The connection must target a dedicated synthetic-only
+SQL Server instance whose login may `CREATE DATABASE`; never commit it. Schema
+changes will be applied by an explicit migration command against an explicitly
+supplied connection, never at application startup. Provisioning such a host
+needs your approval first.
+
 ## Local Infrastructure Checks
 
 If the pinned standalone compiler is not already available, the local installer downloads and verifies the public Bicep release without contacting Azure accounts:

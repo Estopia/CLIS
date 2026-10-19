@@ -177,3 +177,26 @@ infrastructure invariants and repository formatting. `pnpm web:smoke` then passe
 all four Chromium cases. Backend and infrastructure source are unchanged; Release,
 SQL-provider, container and live identity checks were not rerun. Compilation is
 not deployment validation. The original PRD remains unchanged.
+
+## API-Owned Access Store Increment On 19 October 2026
+
+Plan Tasks 1-6 and a hardening pass were implemented locally; Tasks 7-9 were not
+(Gate A: SQL host; Gate B: retention schedule). Final verification used Node
+24.20.0 with telemetry opt-outs, from the committed tree:
+
+| Check                                          | Result                                   |
+| ---------------------------------------------- | ---------------------------------------- |
+| `pnpm install --frozen-lockfile`               | exit 0                                   |
+| `pnpm backend:restore --locked-mode`           | exit 0                                   |
+| `pnpm check`                                   | exit 0; 58 web tests, 12 + 9 + 180 Debug |
+| `pnpm web:smoke`                               | 4 Chromium tests passed                  |
+| Release build and test (locked, `--no-build`)  | exit 0; 12 + 9 + 180 passed              |
+| `git diff --check`, PRD `git diff --exit-code` | exit 0                                   |
+| SQL-backed, live identity, container checks    | not run (not implemented or gated)       |
+
+A first full `pnpm check` failed with two `ObjectDisposedException` results in
+startup-rejection tests. The validator itself threw the expected exception in all
+358 measured starts; the deferred host surfaced a disposed provider in 11 of
+them. The tests now assert on the validator's recorded failure. A mutation check
+(validation disabled) turned 10 of 31 workload tests red, and 15 consecutive
+full Integration runs passed. No Azure, SQL, Docker or network call was made.
