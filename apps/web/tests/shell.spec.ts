@@ -19,6 +19,22 @@ test('all module routes, metadata, landmarks and desktop navigation', async ({ p
     await expect(page).toHaveTitle(`${route.title} | CLIS`);
     await expect(page.getByRole('main')).toHaveCount(1);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(route.title);
+    if (route.id === 'administration') {
+      await expect(page.locator('.access-status')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Access prerequisites' })).toBeVisible();
+      await expect(page.locator('.readiness-list dd')).toHaveText([
+        'Private credential not connected',
+        'Durable storage not connected',
+        'Persistent permissions not implemented',
+        'Not verified against Entra',
+      ]);
+      await expect(page.getByRole('button', { name: /sign in|grant access/i })).toHaveCount(0);
+      await page.screenshot({
+        path: 'test-results/administration-desktop.png',
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
     const nav = page.getByRole('navigation', { name: 'Modules' });
     const navigationBounds = await nav.boundingBox();
     const contentBounds = await page.getByRole('main').boundingBox();
@@ -38,20 +54,26 @@ test('all module routes, metadata, landmarks and desktop navigation', async ({ p
   }
 
   await page.goto('/');
+  await expect(page.locator('.access-status')).toBeVisible();
   for (const [label, value] of [
-    ['Samples today', '0'],
-    ['Pending validation', '0'],
-    ['Critical results', '0'],
-    ['Analyzer status', 'No analyzers connected'],
-    ['QC', 'No QC data'],
+    ['Authentication', 'Disabled'],
+    ['Laboratory', 'Not selected'],
+    ['Laboratory access', 'Unavailable'],
+    ['Data mode', 'Synthetic only'],
   ]) {
     await expect(
       page
-        .locator('.metrics > div')
+        .locator('.access-status > div')
         .filter({ has: page.getByText(label, { exact: true }) })
         .locator('dd'),
     ).toHaveText(value);
   }
+  await expect(page.getByText('Samples today', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Critical results', { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('main').getByRole('link', { name: 'Review access readiness' }),
+  ).toHaveAttribute('href', '/administration');
+  await expect(page.locator('.workspace-modules a')).toHaveCount(6);
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -80,11 +102,19 @@ test('all module routes, metadata, landmarks and desktop navigation', async ({ p
     const header = getComputedStyle(document.querySelector('header')!);
     const description = getComputedStyle(document.querySelector('.page-description')!);
     const brand = getComputedStyle(document.querySelector("header a[href='/']")!);
+    const accessLabel = getComputedStyle(document.querySelector('.access-status dt')!);
+    const accessValue = getComputedStyle(document.querySelector('.access-status dd')!);
+    const workspaceLink = getComputedStyle(document.querySelector('.workspace-link')!);
+    const moduleState = getComputedStyle(document.querySelector('.module-state')!);
     return {
       body: ratio(main.color, main.backgroundColor),
       secondary: ratio(description.color, main.backgroundColor),
       header: ratio(brand.color, header.backgroundColor),
       focus: ratio(main.outlineColor, main.backgroundColor),
+      accessLabel: ratio(accessLabel.color, main.backgroundColor),
+      accessValue: ratio(accessValue.color, main.backgroundColor),
+      workspaceLink: ratio(workspaceLink.color, main.backgroundColor),
+      moduleState: ratio(moduleState.color, main.backgroundColor),
       fontLoaded: [...document.fonts].some(
         (font) => font.family.includes('IBM Plex Sans') && font.status === 'loaded',
       ),
@@ -94,12 +124,19 @@ test('all module routes, metadata, landmarks and desktop navigation', async ({ p
   expect(contrasts.secondary).toBeGreaterThanOrEqual(4.5);
   expect(contrasts.header).toBeGreaterThanOrEqual(4.5);
   expect(contrasts.focus).toBeGreaterThanOrEqual(3);
+  expect(contrasts.accessLabel).toBeGreaterThanOrEqual(4.5);
+  expect(contrasts.accessValue).toBeGreaterThanOrEqual(4.5);
+  expect(contrasts.workspaceLink).toBeGreaterThanOrEqual(4.5);
+  expect(contrasts.moduleState).toBeGreaterThanOrEqual(4.5);
   expect(contrasts.fontLoaded).toBe(true);
   await page.screenshot({
     path: 'test-results/desktop.png',
     fullPage: true,
     animations: 'disabled',
   });
+  await page.getByRole('link', { name: 'Review access readiness' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Administration');
+  await expect(page.locator('.access-status dd').first()).toHaveText('Disabled');
   expect(errors).toEqual([]);
   expect(externalRequests).toEqual([]);
 });
@@ -197,6 +234,26 @@ test('320px navigation, hidden tab stops, Escape and selection focus', async ({ 
       true,
     );
   }
+  await expect(page.locator('.readiness-list')).toBeVisible();
+  await expect(page.locator('.access-status')).toBeVisible();
+  await page.screenshot({
+    path: 'test-results/administration-mobile-forced-colours.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
+  await page.goto('/');
+  await expect(page.locator('.access-status dd').first()).toHaveText('Disabled');
+  await expect(page.locator('.access-status')).toBeVisible();
+  await page.screenshot({
+    path: 'test-results/dashboard-mobile.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await page.getByRole('link', { name: 'Review access readiness' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Administration');
+  await expect(page.locator('.readiness-list dd')).toHaveCount(4);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -207,4 +264,26 @@ test('unknown routes remain honest placeholders', async ({ page }) => {
   await expect(page.getByRole('main')).toHaveCount(1);
   await page.getByRole('link', { name: 'Return to dashboard' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard');
+});
+
+test('auth endpoints stay disconnected, non-cacheable and do not expose session credentials', async ({
+  request,
+}) => {
+  const session = await request.get('/auth/session');
+  expect(session.status()).toBe(200);
+  expect(await session.json()).toEqual({ status: 'disabled', laboratoryAccess: 'unavailable' });
+  expect(session.headers()['cache-control']).toBe('no-store');
+  expect(session.headers()['referrer-policy']).toBe('no-referrer');
+  expect(session.headers()['set-cookie']).toBeUndefined();
+  for (const action of ['sign-in', 'sign-out']) {
+    const unsafe = await request.get(`/auth/${action}`);
+    expect(unsafe.status()).toBe(405);
+    expect(unsafe.headers()['allow']).toBe('POST');
+    const disabled = await request.post(`/auth/${action}`);
+    expect(disabled.status()).toBe(503);
+    expect(disabled.headers()['set-cookie']).toBeUndefined();
+  }
+  const callback = await request.get('/auth/callback?code=synthetic-code&state=synthetic-state');
+  expect(callback.status()).toBe(503);
+  expect(await callback.text()).not.toContain('synthetic-code');
 });

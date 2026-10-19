@@ -7,6 +7,7 @@ Bootstrap tests verify a small engineering shell, not clinical safety, real inte
 | Layer                        | Focus                                                                                                                                  | Local command                               |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | API client and configuration | Node-native tests with a controlled `fetch`; JSON success, errors, request/cancellation contracts and route configuration              | `pnpm web:test`                             |
+| BFF protocol and routes      | Synthetic signed OIDC responses, callback/session/CSRF defences, atomic store contract and secure cookie response boundary             | `pnpm web:test`                             |
 | Frontend static checks       | ESLint, strict TypeScript and production compilation                                                                                   | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
 | Browser shell                | Small Playwright Chromium smoke suite: routes/headings, navigation, mobile menu, keyboard/skip focus and console/hydration failures    | `pnpm web:smoke`                            |
 | Domain architecture          | xUnit project-reference guards, including declared dependencies rather than only loaded assemblies                                     | `pnpm backend:test`                         |
@@ -35,11 +36,32 @@ Live login, directory account revocation, browser sessions and SQL-backed isolat
 remain unverified. Run the slice with
 `node scripts/dotnet.mjs test backend/tests/Clis.Integration.Tests --filter FullyQualifiedName~AccessControlTests`.
 
+The web suite currently has 44 tests, including 32 authentication configuration,
+protocol and route tests. The issuer fixture uses ephemeral RSA keys, verifies
+the real client-assertion signature and forbids unknown network requests. It
+exercises state/nonce/PKCE, signed ID-token validation, callback replay and
+concurrent consumption, expiry, session rotation, same-origin mutations, storage
+failure and safe errors. A paused-redemption regression first reproduced a
+logout race; cancellation now wins before or after atomic session commit, even
+when the browser has not received the new cookie. A handler-plus-engine test also
+reproduced duplicate-callback cleanup losing the cancellation binding; cleanup
+now cancels first and retains that binding on storage failure. NextResponse tests inspect
+actual Set-Cookie headers, redirect canonicalisation, callback cleanup and
+sanitised session JSON. Test fixtures are not runtime identities or durable-store
+provider evidence. Node tests use the `react-server` condition for the server-only
+module marker; production compilation separately enforces the server boundary.
+
 ## Browser Verification
 
 Install Chromium with `pnpm --dir apps/web exec playwright install chromium` before running smoke tests. Linux CI uses `--with-deps`. The standard configuration is `apps/web/playwright.config.ts`; the suite owns a local web process. Do not depend on a public endpoint or a real API/database for shell tests.
 
 Verify all 15 shell URLs, one main landmark and heading per page, visible active-route state, labelled controls, skip-link focus, keyboard usability, menu dismissal/focus and hidden-navigation tab stops. Check desktop and 320px layouts for overflow and lost content, including zoom. Assess Carbon token contrast and focused states, forced-colours behaviour and informative/decorative graphic alternatives. Forms/tables are not required just to create test coverage.
+
+The four Chromium cases also check Dashboard/Administration access readiness,
+new text/link contrast and disconnected auth route status/method/cache headers.
+The test server explicitly disables authentication, independent of inherited
+developer settings. Wait for the streamed access summary to be visible before
+screenshots; matching hidden Suspense text is not rendered-state evidence.
 
 Automation is limited: perform the relevant manual accessibility checks as well. Report unexecuted browser, contrast or screen-reader checks as unverified; do not claim full accessibility or infer a pass from a build.
 

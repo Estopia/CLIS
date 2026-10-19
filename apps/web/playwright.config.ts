@@ -16,6 +16,10 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 60_000,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
-    env: { NEXT_TELEMETRY_DISABLED: '1', IBM_TELEMETRY_DISABLED: 'true' },
+    env: {
+      NEXT_TELEMETRY_DISABLED: '1',
+      IBM_TELEMETRY_DISABLED: 'true',
+      CLIS_AUTH_ENABLED: 'false',
+    },
   },
 });

@@ -135,3 +135,45 @@ audited membership remain open gates. API authentication is still disabled by
 default, membership still denies all access, and no clinical API was introduced.
 No frontend/backend regression suite was rerun for this directory-only change;
 the earlier 94-test Debug/Release results remain historical evidence.
+
+## Local Access And Frontend Increment On 19 October 2026
+
+Implemented a server-only OIDC protocol/store contract and Next.js auth route
+adapter, using pinned `openid-client` 6.8.8 and `server-only` 0.0.1. Runtime routes
+remain disabled or unavailable: no durable store, private client credential,
+API forwarding or persistent membership is connected. No Azure calls, directory
+changes, database/clinical schema or business endpoint were introduced.
+
+- Web library tests: **44 passed**, including 32 auth cases using a synthetic
+  issuer with ephemeral signing keys and no external network fallback.
+- TypeScript and ESLint: **passed**. Production build and **4 Chromium tests**
+  passed, covering all 15 routes and disconnected auth response behaviour.
+- Review identified an in-flight callback/logout race. A deterministic paused
+  redemption test reproduced it before the atomic claim/complete/cancel store
+  contract fixed it. Both logout orderings and expiry during redemption pass.
+  Follow-up review reproduced a duplicate-callback cleanup race through the
+  handler and engine; cancellation now precedes cookie deletion/replacement,
+  and failed cancellation retains the binding instead of reporting success.
+- Response-boundary tests cover 303 redirects, secure host-only cookie
+  serialisation, callback cleanup and sanitised status/error JSON.
+- Dashboard replaces prominent clinical zero counters with local access status
+  and genuine module links. Administration lists incomplete access prerequisites;
+  neither view claims live directory or laboratory readiness.
+- Reviewed desktop, 320px and forced-colours captures after waiting for visible
+  streamed content. Existing keyboard/skip/menu checks and measured contrast
+  pass. Screen-reader, clinical usability and live identity remain unverified.
+
+The initial build exposed an unsupported route `runtime` export under Cache
+Components; the redundant export was removed and production compilation passed.
+Existing upstream Carbon Sass warnings remain visible. The HTTP localhost
+directory callback still differs from the source's required HTTPS origin;
+certificate/redirect approval, durable encrypted storage, log redaction, private
+client authentication, bounded login rates, API forwarding and audited membership
+remain explicit gates. Task 1 is still partial; no later clinical task is started.
+Final verification used Node 24.20.0 with telemetry opt-outs. Frozen installation
+and the full `pnpm check` passed: lint, TypeScript, 44 web tests, production build,
+94 backend Debug tests, all 15 local Bicep compilation targets, structured
+infrastructure invariants and repository formatting. `pnpm web:smoke` then passed
+all four Chromium cases. Backend and infrastructure source are unchanged; Release,
+SQL-provider, container and live identity checks were not rerun. Compilation is
+not deployment validation. The original PRD remains unchanged.

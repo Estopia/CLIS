@@ -87,7 +87,7 @@ export const routes = [
     id: 'administration',
     href: '/administration',
     title: 'Administration',
-    description: 'System administration is not implemented.',
+    description: 'Development access status and incomplete sign-in prerequisites.',
   },
 ] as const;
 

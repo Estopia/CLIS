@@ -1,6 +1,6 @@
 # ADR-0007: Identity And Laboratory Access
 
-**Status:** Accepted for the local access-control foundation. Connected identity, browser sessions and persistent membership remain gated.
+**Status:** Accepted for the local API and BFF protocol foundations. Connected identity, durable browser sessions and persistent membership remain gated.
 
 ## Context
 
@@ -43,11 +43,13 @@ disconnected; no synthetic identity may become a runnable login bypass.
   assembly. Revoked membership and changed laboratory access take effect on the
   next request with the same token; this does not claim immediate Entra directory
   account revocation or continuous-access evaluation.
-- Choose a future same-origin BFF/session boundary for the Next.js browser app:
-  supported OIDC authorisation-code flow with PKCE, server-side token storage,
-  Secure/HttpOnly session cookies, deliberate SameSite/CSRF/session-expiry and
-  sign-out handling. No token in local/session storage or browser JavaScript.
-  Session management, token acquisition and UI sign-in are not implemented here.
+- Use a same-origin BFF/session boundary for the Next.js browser app. The local
+  protocol foundation uses `openid-client` 6.8.8 for authorisation-code flow with
+  S256 PKCE, independent state/nonce/browser binding and verified RS256 ID-token
+  signatures. Client authentication uses certificate-based PS256 `private_key_jwt`
+  with the SHA-256 certificate thumbprint and exact token-endpoint audience.
+  Tokens stay server-side; no token enters local/session storage or browser
+  JavaScript. Durable storage and private credential wiring are not implemented.
 - A later simulator must use a separate workload identity with only laboratory
   intake permissions, not the human delegated scope or validation permissions.
   No workload permission, credential, registration or token issuance exists yet.
@@ -97,7 +99,8 @@ tokens, exposes only the admin-consent delegated `clis.access` scope and uses an
 `api://<API client ID>` identifier URI. `CLIS Development Web BFF` is a separate
 single-tenant confidential web registration requesting only that scope, with
 `http://localhost:3000/auth/callback` reserved as its sole development callback.
-That route and the BFF/session implementation do not exist yet.
+The later local protocol increment below supplies that route, but does not enable
+connected sign-in or change this reserved directory callback.
 
 Both enterprise applications are disabled and require explicit assignment. The
 signed-in operator owns both registrations and enterprise applications. Read-back
@@ -112,7 +115,65 @@ live token/session validation and audited persistent membership remain necessary
 before enabling sign-in. This permission does not authorise Azure infrastructure
 deployment, broad directory/RBAC grants or clinical data processing.
 
+## Local BFF Protocol Increment On 19 October 2026
+
+The server-only engine validates one exact tenant issuer, BFF/API client IDs,
+HTTPS origin and derived callback. Discovery, token and signing-key requests are
+restricted to Microsoft's HTTPS identity origin, without redirects or browser
+credentials. Construction is explicit; default route requests do not discover
+metadata or redeem codes. Invalid configuration fails without echoing values.
+
+The browser receives only random 256-bit `__Host-` handles in Secure, HttpOnly,
+SameSite=Lax, Path=/ cookies without Domain. Store keys are SHA-256 digests of
+those handles, not the handles themselves. Sign-in transactions expire after five
+minutes; absolute sessions expire within fifteen minutes or the access-token
+lifetime, whichever is shorter. There is no refresh-token scope or refresh flow.
+Mutating actions require same-origin form POSTs. Sign-out invalidates the local
+CLIS session, not the Entra SSO session.
+
+`AuthStore` is a contract, not a durable adapter. A future implementation must
+provide these atomic operations across all application instances:
+
+- `claimTransaction` marks a transaction claimed exactly once while keeping it
+  cancellable during code redemption. Replays must not obtain its payload.
+- `completeSignIn` checks the claimed, unexpired, uncancelled transaction and
+  atomically revokes the previous session and writes the new session. It returns
+  false without a session when cancellation, expiry or prior completion wins.
+- `cancelSignIn` cancels pending or claimed transactions and revokes any session
+  already committed by that transaction. Retain the completion-to-session link
+  until that session expires, covering delayed callback responses after logout.
+
+Callback-error cleanup must cancel associated work before clearing the binding
+cookie. If cancellation fails, return unavailable and retain the binding for a
+later retry. A replacement sign-in also cancels the prior bound transaction
+before issuing a new cookie. These rules prevent response cleanup from losing
+the handle needed to stop an in-flight callback.
+
+Automatically delete transaction secrets after their five-minute expiry or
+completion. Retain only the minimal cancellation linkage until session expiry;
+delete session tokens/identifiers on revocation or expiry. Protect token storage
+with approved encryption, access controls and retention enforcement before any
+real identity is processed. The synthetic Map store exists only in tests.
+
+The `/auth/sign-in`, `/auth/callback`, `/auth/session` and `/auth/sign-out` route
+adapter sets no-store/no-referrer responses and sanitises errors and session
+status. Runtime routes deliberately do not construct an engine: disabled is the
+default, and enabling configuration alone still returns unavailable (503), never
+a mock identity. Dashboard and Administration show request-time local readiness,
+not live directory, token, membership or laboratory checks.
+
+Remaining gates include a durable adapter with provider concurrency tests,
+private client authentication, API token forwarding through the central client,
+audited persistent membership and authorised real Entra verification. The source
+requires HTTPS; the reserved HTTP localhost redirect is not yet compatible.
+Approve local HTTPS and the exact directory redirect separately; do not weaken
+cookie security. Before live use, verify callback-query, cookie, header and token
+redaction in development, proxy, hosting and diagnostic logs, plus bounded login
+rate limits. Do not enable Entra sign-in or start clinical endpoints on the
+strength of synthetic issuer tests.
+
 References: [Microsoft JWT bearer guidance](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0),
+[openid-client](https://github.com/panva/openid-client),
 [Entra access tokens](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens),
 [Entra token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference),
 [First Result plan](../../superpowers/plans/2026-10-18-first-result.md).
