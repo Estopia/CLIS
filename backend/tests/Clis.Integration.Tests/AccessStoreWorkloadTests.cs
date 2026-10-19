@@ -186,7 +186,7 @@ public sealed class AccessStoreWorkloadTests : IDisposable
                 if (fault == "authentication-off") services.PostConfigure<AzureAdOptions>(options => options.Enabled = false);
             }));
 
-        Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        StartupRejection.Expect<OptionsValidationException>(factory);
     }
 
     public void Dispose() => identity.Dispose();

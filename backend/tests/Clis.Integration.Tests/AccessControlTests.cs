@@ -234,7 +234,7 @@ public sealed class AccessControlTests : IDisposable
     {
         await using var factory = new BootstrapFactory("Production").WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.PostConfigure<AzureAdOptions>(options => options.Enabled = true)));
-        Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => factory.CreateClient());
+        StartupRejection.Expect<Microsoft.Extensions.Options.OptionsValidationException>(factory);
     }
 
     [Theory]
@@ -252,7 +252,7 @@ public sealed class AccessControlTests : IDisposable
                 "partly-invalid" => [callingClient.ToString(), "invalid"],
                 _ => ["invalid"]
             })));
-        Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => factory.CreateClient());
+        StartupRejection.Expect<Microsoft.Extensions.Options.OptionsValidationException>(factory);
     }
 
     public void Dispose() => signingKey.Dispose();
