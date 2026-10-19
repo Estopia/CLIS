@@ -12,10 +12,11 @@ internal sealed class AccessStoreHost : IAsyncDisposable
     public RecordingAccessSessionStore Store { get; } = new();
     public WebApplicationFactory<Program> Factory { get; }
 
-    public AccessStoreHost(bool enabled = true, int permitLimit = 600) =>
+    public AccessStoreHost(bool enabled = true, int permitLimit = 600, bool useDefaultStore = false) =>
         Factory = new BootstrapFactory("Production").WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             Identity.Configure(services, enabled, permitLimit);
+            if (useDefaultStore) return;
             services.RemoveAll<IAccessSessionStore>();
             services.AddSingleton<IAccessSessionStore>(Store);
         }));

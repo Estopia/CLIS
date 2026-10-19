@@ -14,6 +14,7 @@ public static class AccessStoreEndpoints
         var group = app.MapGroup("/internal/v1/access")
             .RequireAuthorization(AccessStoreRegistration.Policy)
             .RequireRateLimiting(AccessStoreRegistration.RateLimitPolicy)
+            .AddEndpointFilter<NoStoreFilter>()
             .AddEndpointFilter<UnavailableFilter>();
 
         group.MapPost("/transactions", async (CreateSignInTransactionRequest request, IAccessSessionStore store, CancellationToken ct) =>
@@ -42,7 +43,8 @@ public static class AccessStoreEndpoints
             DelegatedTokenValidator validator, IAccessSessionStore store, TimeProvider time, CancellationToken ct) =>
         {
             if (!AccessDigest.IsValid(digest) || digest != request.TransactionDigest || !AccessDigest.IsValid(request.SessionDigest) ||
-                request.SessionDigest == digest || (request.PreviousSessionDigest is not null && !AccessDigest.IsValid(request.PreviousSessionDigest)) ||
+                request.SessionDigest == digest || (request.PreviousSessionDigest is not null &&
+                    (!AccessDigest.IsValid(request.PreviousSessionDigest) || request.PreviousSessionDigest == request.SessionDigest)) ||
                 string.IsNullOrWhiteSpace(request.AccessToken) || request.AccessToken.Length > MaxTokenLength)
             {
                 return Results.StatusCode(StatusCodes.Status400BadRequest);
@@ -94,6 +96,17 @@ public static class AccessStoreEndpoints
     }
 
     private static bool Bounded(string? value) => !string.IsNullOrWhiteSpace(value) && value.Length <= MaxFieldLength;
+
+    private sealed class NoStoreFilter : IEndpointFilter
+    {
+        public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+        {
+            var headers = context.HttpContext.Response.Headers;
+            headers.CacheControl = "no-store";
+            headers.Pragma = "no-cache";
+            return next(context);
+        }
+    }
 
     private sealed class UnavailableFilter : IEndpointFilter
     {

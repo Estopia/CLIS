@@ -30,6 +30,7 @@ internal sealed class SyntheticIdentity : IDisposable
         }, mutate, lifetime);
 
     public Guid WorkloadClient { get; } = Guid.NewGuid();
+    public Guid SecondWorkloadClient { get; } = Guid.NewGuid();
 
     public string WorkloadToken(Action<Dictionary<string, object>>? mutate = null) =>
         Create(new Dictionary<string, object>
@@ -41,13 +42,15 @@ internal sealed class SyntheticIdentity : IDisposable
             ["azp"] = WorkloadClient.ToString()
         }, mutate, null);
 
+    public string WorkloadTokenFor(Guid client) => WorkloadToken(claims => claims["azp"] = client.ToString());
+
     public void Configure(IServiceCollection services, bool accessStoreEnabled = true, int permitLimit = 600)
     {
         ConfigureAzureAd(services);
         services.PostConfigure<AccessStoreOptions>(options =>
         {
             options.Enabled = accessStoreEnabled;
-            options.WorkloadClientIds = [WorkloadClient.ToString()];
+            options.WorkloadClientIds = [WorkloadClient.ToString(), SecondWorkloadClient.ToString()];
             options.PermitLimitPerMinute = permitLimit;
         });
         ConfigureJwt(services, JwtBearerDefaults.AuthenticationScheme);
