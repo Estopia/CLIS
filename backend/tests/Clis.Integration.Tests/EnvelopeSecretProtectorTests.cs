@@ -59,13 +59,80 @@ public sealed class EnvelopeSecretProtectorTests
         Assert.DoesNotContain("synthetic-key-service-detail", error.ToString());
     }
 
+    [Fact]
+    public async Task Unwrap_failures_surface_only_as_unavailable()
+    {
+        var sealedSecret = await new EnvelopeSecretProtector(new TestKeyWrapper()).ProtectAsync(Secret, "p", default);
+        var protector = new EnvelopeSecretProtector(new TestKeyWrapper { Fail = true });
+        var error = await Assert.ThrowsAsync<AccessStoreUnavailableException>(() => protector.UnprotectAsync(sealedSecret, "p", default));
+        Assert.DoesNotContain("synthetic-key-service-detail", error.ToString());
+    }
+
+    [Fact]
+    public async Task Protect_zeroes_the_data_key_when_wrapping_fails()
+    {
+        var wrapper = new TestKeyWrapper { Fail = true };
+        var protector = new EnvelopeSecretProtector(wrapper);
+        await Assert.ThrowsAsync<AccessStoreUnavailableException>(() => protector.ProtectAsync(Secret, "p", default));
+        AssertZeroed(wrapper.LastWrappedDataKey);
+    }
+
+    [Fact]
+    public async Task Protect_zeroes_the_data_key_after_success()
+    {
+        var wrapper = new TestKeyWrapper();
+        await new EnvelopeSecretProtector(wrapper).ProtectAsync(Secret, "p", default);
+        AssertZeroed(wrapper.LastWrappedDataKey);
+    }
+
+    [Fact]
+    public async Task Unprotect_zeroes_the_data_key_after_success()
+    {
+        var wrapper = new TestKeyWrapper();
+        var protector = new EnvelopeSecretProtector(wrapper);
+        var sealedSecret = await protector.ProtectAsync(Secret, "p", default);
+        await protector.UnprotectAsync(sealedSecret, "p", default);
+        AssertZeroed(wrapper.LastUnwrappedDataKey);
+    }
+
+    [Fact]
+    public async Task Unprotect_zeroes_the_data_key_when_the_purpose_does_not_match()
+    {
+        var wrapper = new TestKeyWrapper();
+        var protector = new EnvelopeSecretProtector(wrapper);
+        var sealedSecret = await protector.ProtectAsync(Secret, "a", default);
+        await Assert.ThrowsAsync<AccessStoreUnavailableException>(() => protector.UnprotectAsync(sealedSecret, "b", default));
+        AssertZeroed(wrapper.LastUnwrappedDataKey);
+    }
+
+    [Fact]
+    public async Task Unprotect_zeroes_the_data_key_when_cipher_construction_fails()
+    {
+        var wrapper = new TestKeyWrapper { UnwrapInvalidKeyLength = true };
+        var protector = new EnvelopeSecretProtector(wrapper);
+        var sealedSecret = await protector.ProtectAsync(Secret, "p", default);
+        await Assert.ThrowsAsync<AccessStoreUnavailableException>(() => protector.UnprotectAsync(sealedSecret, "p", default));
+        AssertZeroed(wrapper.LastUnwrappedDataKey);
+    }
+
+    private static void AssertZeroed(byte[]? key)
+    {
+        Assert.NotNull(key);
+        Assert.NotEmpty(key);
+        Assert.All(key, value => Assert.Equal(0, value));
+    }
+
     private sealed class TestKeyWrapper : IKeyWrapper
     {
         private readonly byte[] keyEncryptionKey = RandomNumberGenerator.GetBytes(32);
         public bool Fail { get; init; }
+        public bool UnwrapInvalidKeyLength { get; init; }
+        public byte[]? LastWrappedDataKey { get; private set; }
+        public byte[]? LastUnwrappedDataKey { get; private set; }
 
         public Task<WrappedKey> WrapAsync(byte[] dataKey, CancellationToken cancellationToken)
         {
+            LastWrappedDataKey = dataKey;
             if (Fail) throw new InvalidOperationException("synthetic-key-service-detail");
             var nonce = RandomNumberGenerator.GetBytes(12);
             var ciphertext = new byte[dataKey.Length];
@@ -82,7 +149,8 @@ public sealed class EnvelopeSecretProtectorTests
             var plaintext = new byte[value.Length - 28];
             using var aes = new AesGcm(keyEncryptionKey, 16);
             aes.Decrypt(value[..12], value[28..], value[12..28], plaintext);
-            return Task.FromResult(plaintext);
+            LastUnwrappedDataKey = UnwrapInvalidKeyLength ? plaintext[..5] : plaintext;
+            return Task.FromResult(LastUnwrappedDataKey);
         }
     }
 }

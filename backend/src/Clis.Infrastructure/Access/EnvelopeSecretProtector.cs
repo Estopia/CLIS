@@ -1,10 +1,15 @@
 using System.Security.Cryptography;
+using System.Text;
 using Clis.Application.Access;
 
 namespace Clis.Infrastructure.Access;
 
 public sealed class EnvelopeSecretProtector : ISecretProtector
 {
+    private const int KeyBytes = 32;
+    private const int NonceBytes = 12;
+    private const int TagBytes = 16;
+
     private readonly IKeyWrapper keyWrapper;
 
     public EnvelopeSecretProtector(IKeyWrapper keyWrapper)
@@ -14,23 +19,19 @@ public sealed class EnvelopeSecretProtector : ISecretProtector
 
     public async Task<ProtectedSecret> ProtectAsync(byte[] plaintext, string purpose, CancellationToken cancellationToken)
     {
+        var dataKey = RandomNumberGenerator.GetBytes(KeyBytes);
         try
         {
-            var dek = RandomNumberGenerator.GetBytes(32);
-            var nonce = RandomNumberGenerator.GetBytes(12);
+            var nonce = RandomNumberGenerator.GetBytes(NonceBytes);
             var ciphertext = new byte[plaintext.Length];
-            var tag = new byte[16];
+            var tag = new byte[TagBytes];
 
-            using (var aes = new AesGcm(dek, 16))
+            using (var aes = new AesGcm(dataKey, TagBytes))
             {
-                aes.Encrypt(nonce, plaintext, ciphertext, tag, System.Text.Encoding.UTF8.GetBytes(purpose));
+                aes.Encrypt(nonce, plaintext, ciphertext, tag, Encoding.UTF8.GetBytes(purpose));
             }
 
-            var wrappedKey = await keyWrapper.WrapAsync(dek, cancellationToken);
-
-            CryptographicOperations.ZeroMemory(dek);
-
-            return new ProtectedSecret(ciphertext, nonce, tag, wrappedKey);
+            return new ProtectedSecret(ciphertext, nonce, tag, await keyWrapper.WrapAsync(dataKey, cancellationToken));
         }
         catch (OperationCanceledException)
         {
@@ -40,23 +41,22 @@ public sealed class EnvelopeSecretProtector : ISecretProtector
         {
             throw new AccessStoreUnavailableException();
         }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(dataKey);
+        }
     }
 
     public async Task<byte[]> UnprotectAsync(ProtectedSecret secret, string purpose, CancellationToken cancellationToken)
     {
+        byte[]? dataKey = null;
         try
         {
-            var dek = await keyWrapper.UnwrapAsync(secret.WrappedKey, cancellationToken);
-
+            dataKey = await keyWrapper.UnwrapAsync(secret.WrappedKey, cancellationToken);
             var plaintext = new byte[secret.Ciphertext.Length];
 
-            using (var aes = new AesGcm(dek, 16))
-            {
-                aes.Decrypt(secret.Nonce, secret.Ciphertext, secret.Tag, plaintext, System.Text.Encoding.UTF8.GetBytes(purpose));
-            }
-
-            CryptographicOperations.ZeroMemory(dek);
-
+            using var aes = new AesGcm(dataKey, TagBytes);
+            aes.Decrypt(secret.Nonce, secret.Ciphertext, secret.Tag, plaintext, Encoding.UTF8.GetBytes(purpose));
             return plaintext;
         }
         catch (OperationCanceledException)
@@ -66,6 +66,10 @@ public sealed class EnvelopeSecretProtector : ISecretProtector
         catch
         {
             throw new AccessStoreUnavailableException();
+        }
+        finally
+        {
+            if (dataKey is not null) CryptographicOperations.ZeroMemory(dataKey);
         }
     }
 }
