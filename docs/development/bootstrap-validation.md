@@ -188,9 +188,9 @@ Plan Tasks 1-6 and a hardening pass were implemented locally; Tasks 7-9 were not
 | ---------------------------------------------- | ---------------------------------------- |
 | `pnpm install --frozen-lockfile`               | exit 0                                   |
 | `pnpm backend:restore --locked-mode`           | exit 0                                   |
-| `pnpm check`                                   | exit 0; 58 web tests, 12 + 9 + 180 Debug |
+| `pnpm check`                                   | exit 0; 58 web tests, 12 + 9 + 195 Debug |
 | `pnpm web:smoke`                               | 4 Chromium tests passed                  |
-| Release build and test (locked, `--no-build`)  | exit 0; 12 + 9 + 180 passed              |
+| Release build and test (locked, `--no-build`)  | exit 0; 12 + 9 + 195 passed              |
 | `git diff --check`, PRD `git diff --exit-code` | exit 0                                   |
 | SQL-backed, live identity, container checks    | not run (not implemented or gated)       |
 
@@ -200,3 +200,13 @@ startup-rejection tests. The validator itself threw the expected exception in al
 them. The tests now assert on the validator's recorded failure. A mutation check
 (validation disabled) turned 10 of 31 workload tests red, and 15 consecutive
 full Integration runs passed. No Azure, SQL, Docker or network call was made.
+
+A read-only security review of the whole increment found no Critical issue. It
+led to per-operation-class rate limits with `Retry-After`, server-side HTTPS
+enforcement, a 32 KB body limit, type-name-only 503 logging, purpose validation
+for encryption and a workload/`AzureAd:ClientId` overlap check; the final counts
+above include these. **Deferred on purpose:** startup failure when the enabled
+store has no real provider (belongs to Task 7), signing-key refresh on a key
+miss, a client request timeout (an uncertain completion must then be cancelled,
+never retried) and edge-level limits for unauthenticated floods. The review was
+static and is not a certification.

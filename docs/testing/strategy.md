@@ -76,7 +76,7 @@ Add tests with implemented behaviour, not placeholder assertions. Connected auth
 The API-owned access store adds backend suites covering digest rules, envelope
 encryption, delegated-token and workload-token validation, the internal endpoints
 and the BFF client; the Debug and Release backend runs both pass 12 Domain, 9
-Application and 180 Integration tests. Startup-rejection tests use a
+Application and 195 Integration tests. Startup-rejection tests use a
 `StartupRejection` helper because `WebApplicationFactory` can surface
 `ObjectDisposedException` instead of the validator's failure in about 3% of
 starts (11 of 358 measured). SQL-backed suites for the transaction lifecycle,
