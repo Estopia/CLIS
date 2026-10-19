@@ -67,18 +67,11 @@ public static class AccessControlRegistration
                 };
                 jwt.Events.OnTokenValidated = context =>
                 {
-                    var tenants = context.Principal?.FindAll("tid").ToArray() ?? [];
-                    var subjects = context.Principal?.FindAll("oid").ToArray() ?? [];
-                    var callers = context.Principal?.FindAll("azp").ToArray() ?? [];
-                    if (tenants.Length != 1 || !Guid.TryParse(tenants[0].Value, out var tenant) ||
-                        tenant != Guid.Parse(identity.TenantId) || subjects.Length != 1 ||
-                        !Guid.TryParse(subjects[0].Value, out var subject) || subject == Guid.Empty ||
-                        callers.Length != 1 || !Guid.TryParse(callers[0].Value, out var caller) ||
-                        !identity.AllowedClientIds.Any(clientId => Guid.Parse(clientId) == caller) ||
-                        context.Principal?.FindFirst("ver")?.Value != "2.0")
+                    if (context.Principal is null || !AccessTokenRules.TryGetSubject(context.Principal, identity, out _))
                     {
                         context.Fail("The access token does not identify an accepted tenant, subject and calling application.");
                     }
+
                     return Task.CompletedTask;
                 };
             });
@@ -91,6 +84,7 @@ public static class AccessControlRegistration
                 .AddRequirements(new LaboratoryPermissionRequirement(LaboratoryPermission.Read)));
         services.AddScoped<IAuthorizationHandler, LaboratoryPermissionHandler>();
         services.AddSingleton<IMembershipPermissionStore, UnavailableMembershipStore>();
+        services.AddSingleton<DelegatedTokenValidator>();
         return services;
     }
 
