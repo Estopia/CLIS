@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../Clis.Application/Clis.Application.csproj" />
+    <ProjectReference Include="../Clis.Infrastructure/Clis.Infrastructure.csproj" />
+    <ProjectReference Include="../Clis.Contracts/Clis.Contracts.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.ApplicationInsights.AspNetCore" />
+  </ItemGroup>
+</Project>

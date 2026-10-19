@@ -1,0 +1,77 @@
+# Bootstrap Validation
+
+**Date:** 18 October 2026. **Platform:** macOS arm64. **Scope:** engineering bootstrap only; synthetic data, not for clinical use.
+
+## Installed Versions
+
+| Tool / Library              | Version Used                                         |
+| --------------------------- | ---------------------------------------------------- |
+| Node.js                     | 24.20.0, selected from an existing installation      |
+| pnpm                        | 12.3.4                                               |
+| Next.js                     | 16.4.2                                               |
+| React / React DOM           | 19.3.1                                               |
+| Carbon React / Icons        | 1.118.0 / 11.90.0                                    |
+| Sass                        | 1.105.2                                              |
+| Playwright                  | 1.64.1, Chromium smoke tests                         |
+| .NET SDK                    | 10.0.402, repository-local `.tools/dotnet`           |
+| .NET / ASP.NET Core runtime | 10.0.13; projects target `net10.0`                   |
+| Bicep                       | 0.48.1, integrity-verified repository-local compiler |
+
+Lockfiles record resolved frontend and NuGet dependencies. The SDK/compiler installations and generated outputs are ignored, not source dependencies committed to Git.
+
+## Executed Checks
+
+| Check                                                                        | Result                                                              |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`                                             | PASS with explicit pnpm 12 build approvals                          |
+| `pnpm lint` / app-local ESLint                                               | PASS                                                                |
+| `pnpm typecheck` / app-local typecheck                                       | PASS                                                                |
+| `pnpm web:test`                                                              | PASS, 12 tests                                                      |
+| `pnpm build` / app-local production build                                    | PASS, all 15 module routes generated                                |
+| `pnpm web:smoke`                                                             | PASS, 3 Chromium tests                                              |
+| `dotnet restore backend/CLIS.sln --locked-mode`                              | PASS                                                                |
+| `dotnet build backend/CLIS.sln --no-restore`                                 | PASS                                                                |
+| `dotnet test backend/CLIS.sln --no-build --no-restore`                       | PASS, 46 tests                                                      |
+| Release build/test with locked dependencies                                  | PASS, 46 tests                                                      |
+| `dotnet format whitespace backend/CLIS.sln --verify-no-changes --no-restore` | PASS                                                                |
+| `pnpm infra:build`                                                           | PASS, main + 10 modules + 4 parameter files and security invariants |
+| `node scripts/infra-build.mjs --format-check`                                | PASS, all 15 Bicep sources                                          |
+| `node --test infrastructure/tests/invariants.test.mjs`                       | PASS, 30 tests                                                      |
+| Infrastructure CI coverage gate                                              | PASS, above its 80% thresholds                                      |
+| `pnpm format:check`                                                          | PASS; original PRD excluded                                         |
+| Fresh aggregate `pnpm check` after Bicep mitigation                          | PASS; browser smoke rerun separately, 3 passed                      |
+| Local documentation links                                                    | PASS                                                                |
+| Editor diagnostics                                                           | No errors reported                                                  |
+| Standalone API process                                                       | PASS, liveness and exact System metadata response                   |
+| Standalone Worker process                                                    | PASS, readiness and graceful cancellation                           |
+| Standalone simulator                                                         | PASS, exact ready output and `--help`, zero exit                    |
+
+The API and Worker startup checks used ephemeral loopback ports/processes and explicitly disabled persistence, telemetry and messaging. Owned smoke-test processes were stopped. The web development server is a separate local convenience, not a deployment.
+
+## Browser And Accessibility Evidence
+
+The small shell suite verifies every route/title/heading, one main landmark, active navigation, no nested anchors, desktop layout and 320px reflow. It exercises skip-link focus, keyboard menu activation/dismissal, focus restoration and hidden-navigation tab stops. It checks primary/secondary/header text contrast, focus contrast, locally loaded IBM Plex fonts and absence of external browser requests or console/hydration errors.
+
+Desktop, mobile and forced-colours screenshots were reviewed. A reproduced forced-colours hover defect was fixed and covered by assertions after Escape dismissal. The optional FHIR audience was also corrected to the workspace-plus-service endpoint and covered by an infrastructure regression.
+
+There are no forms, clinical tables or interactive grids in the bootstrap to claim as tested. Screen-reader testing, physical scanner/print testing and clinical-usability assessment were not performed. Automated checks and screenshots are not a claim of full accessibility or clinical safety.
+
+## Known Limits
+
+- Carbon's current Sass dependencies emit upstream `if()` deprecation warnings with Sass 1.105.2. Production compilation passes; vendor files and warning settings were not modified to hide them.
+- The standalone Bicep compiler intermittently crashed natively on this Apple Silicon host, including a repeated aggregate check. Bicep 0.48.1 publishes compressed ReadyToRun assemblies, matching the failure class documented in [dotnet/runtime#123324](https://github.com/dotnet/runtime/issues/123324). The wrapper now sets `DOTNET_ReadyToRun=0` only for macOS arm64 compiler child processes. Full compilation, native formatting and all 30 infrastructure tests passed afterwards. This is a tooling mitigation, not proof of a template defect or a general runtime fix; Linux execution is unchanged and failures are never retried or suppressed.
+- Container builds were **not run**: the existing Docker client configuration outside the repository is invalid. It was left unchanged. Dockerfiles have been statically reviewed, not proven by an image build.
+- GitHub-hosted workflows have not been executed. Their local command sequences were exercised where supported; Linux runner behaviour and remote action execution remain unverified.
+- Bicep compilation cannot verify resource-name availability, regional capacity, permissions, network connectivity, role propagation, image availability or Azure deployment success. No live validation was attempted.
+- SQL schema, clinical rules, real analyser protocols, messaging, reports and FHIR synchronisation remain unimplemented. Subsequent local access-control work is recorded below, not implied by the original 46-test bootstrap result.
+
+The existing PRD was not edited and the existing root Git repository was reused.
+The user explicitly authorised commits on 19 October 2026. Source-only commits
+exclude local tools, generated outputs, populated environment files and secrets.
+No new branch, worktree or licence was created.
+
+**No Azure resources were created or modified.**
+
+## Next Work
+
+The user subsequently authorised local programming under [CLIS Milestone 1: First Result](../superpowers/plans/2026-10-18-first-result.md). Task 1's offline access-control foundation is implemented; its live-login/browser-session/persistent-membership gates are not complete. [ADR-0007](../architecture/decisions/ADR-0007-identity-and-tenancy.md) records the decisions. The final aggregate `pnpm check` passes; the backend passes **83 tests in both Debug and Release**, including **37 new access cases**, with locked restore. Native .NET/Bicep formatting and all 30 infrastructure tests pass; infrastructure coverage is 98.02% lines, 98.80% branches and 100% functions. A focused security review found no blocking issue; its default-scope and diagnostic-privacy test suggestions were added and passed. Authentication remains disabled by default and the runnable membership provider denies all access. No business API, database schema, Azure operation or real tenant login was introduced.

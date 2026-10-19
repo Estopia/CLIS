@@ -1,0 +1,21 @@
+{
+  "analyzers": {
+    "core": {
+      "enabled": true,
+      "verbose": false,
+      "rules": {
+        "no-unused-params": { "level": "error" },
+        "no-unused-vars": { "level": "error" },
+        "use-secure-value-for-secure-inputs": { "level": "error" },
+        "secure-parameter-default": { "level": "error" },
+        "no-hardcoded-env-urls": { "level": "error" }
+      }
+    }
+  },
+  "formatting": {
+    "indentKind": "Space",
+    "indentSize": 2,
+    "newlineKind": "LF",
+    "insertFinalNewline": true
+  }
+}

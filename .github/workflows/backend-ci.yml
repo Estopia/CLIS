@@ -1,0 +1,64 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'global.json'
+      - '.editorconfig'
+      - '.dockerignore'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'global.json'
+      - '.editorconfig'
+      - '.dockerignore'
+      - '.github/workflows/backend-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  Persistence__Enabled: 'false'
+  Observability__Enabled: 'false'
+  Observability__ConnectionString: ''
+  APPLICATIONINSIGHTS_CONNECTION_STRING: ''
+  Messaging__Enabled: 'false'
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: backend/**/packages.lock.json
+      - name: Restore locked packages
+        run: dotnet restore backend/CLIS.sln --locked-mode
+      - name: Build
+        run: dotnet build backend/CLIS.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test backend/CLIS.sln --configuration Release --no-build --no-restore --logger trx --results-directory backend/TestResults --collect:"XPlat Code Coverage" --settings backend/coverage.runsettings
+      - name: Verify whitespace formatting
+        run: dotnet format whitespace backend/CLIS.sln --verify-no-changes --no-restore
+      - name: Retain test results
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: backend-test-results
+          path: backend/TestResults/
+          retention-days: 7
+          if-no-files-found: ignore

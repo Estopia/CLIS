@@ -1,0 +1,106 @@
+@use '@carbon/react/scss/spacing' as spacing;
+@use '@carbon/react/scss/type' as type;
+@use '@carbon/react/scss/breakpoint' as breakpoint;
+
+.header {
+  block-size: 4rem;
+}
+
+a.brand:global(.cds--header__name) {
+  display: flex;
+  min-inline-size: 0;
+  block-size: 100%;
+  padding-inline: spacing.$spacing-05;
+  white-space: normal;
+}
+
+.brandLabel {
+  display: flex;
+  align-items: center;
+  gap: spacing.$spacing-05;
+  min-inline-size: 0;
+}
+
+.brandShort {
+  @include type.type-style('heading-03');
+}
+
+.brandFull {
+  @include type.type-style('body-compact-01');
+  max-inline-size: 19rem;
+}
+
+nav.navigation:global(.cds--side-nav) {
+  inset-block-start: 4rem;
+  block-size: calc(100dvh - 4rem);
+}
+
+main.content:global(.cds--content) {
+  min-block-size: calc(100dvh - 4rem);
+  margin-block-start: 4rem;
+  margin-inline: 0;
+  padding: spacing.$spacing-07;
+  background: var(--cds-background);
+}
+
+.contentInner {
+  max-inline-size: 90rem;
+  margin-inline: auto;
+  min-inline-size: 0;
+}
+
+.warning {
+  @include type.type-style('body-compact-01');
+  padding-block: spacing.$spacing-05;
+  margin-block-end: spacing.$spacing-07;
+  border-block-start: 1px solid var(--cds-border-strong-01);
+  border-block-end: 1px solid var(--cds-border-strong-01);
+
+  strong {
+    display: block;
+    font-weight: 600;
+    margin-block-end: spacing.$spacing-02;
+  }
+}
+
+@include breakpoint.breakpoint-up(lg) {
+  main.content:global(.cds--content) {
+    margin-inline-start: 16rem;
+  }
+}
+
+@include breakpoint.breakpoint-down(md) {
+  .brandLabel {
+    align-items: flex-start;
+    justify-content: center;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .brandFull {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  main.content:global(.cds--content) {
+    padding: spacing.$spacing-05;
+  }
+}
+
+@media (forced-colors: active) {
+  .header :global(button) {
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+
+  .header :global(button svg),
+  .header :global(button:is(:hover, :active, :focus-visible) svg),
+  .navigation :global(svg) {
+    fill: currentColor;
+  }
+
+  .header,
+  .navigation,
+  .warning {
+    border-color: CanvasText;
+  }
+}

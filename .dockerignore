@@ -1,0 +1,15 @@
+**
+!global.json
+!backend/
+!backend/**
+backend/**/bin/
+backend/**/obj/
+backend/**/TestResults/
+backend/**/.env
+backend/**/.env.*
+backend/**/*.user
+backend/**/*.pfx
+backend/**/*.p12
+backend/**/*.pem
+backend/**/*.key
+backend/**/*.log

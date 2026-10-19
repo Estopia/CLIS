@@ -1,0 +1,59 @@
+name: Infrastructure Local Validation
+
+on:
+  pull_request:
+    paths:
+      - 'infrastructure/**'
+      - 'scripts/infra-build.mjs'
+      - 'scripts/check-infrastructure.mjs'
+      - 'scripts/install-bicep.mjs'
+      - '.github/workflows/infra-ci.yml'
+      - '.nvmrc'
+      - '.gitignore'
+  push:
+    paths:
+      - 'infrastructure/**'
+      - 'scripts/infra-build.mjs'
+      - 'scripts/check-infrastructure.mjs'
+      - 'scripts/install-bicep.mjs'
+      - '.github/workflows/infra-ci.yml'
+      - '.nvmrc'
+      - '.gitignore'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BICEP_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      IBM_TELEMETRY_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install Integrity-Verified Bicep 0.48.1
+        run: node scripts/install-bicep.mjs
+      - name: Verify Native Bicep Formatting
+        run: node scripts/infra-build.mjs --format-check
+      - name: Compile Local Templates And Syntax-Fixture Parameters
+        run: node scripts/infra-build.mjs
+      - name: Check Compiled Security Invariants
+        run: node scripts/check-infrastructure.mjs
+      - name: Test Security Regressions And Coverage
+        run: >-
+          node --test --experimental-test-coverage
+          --test-coverage-include=scripts/check-infrastructure.mjs
+          --test-coverage-lines=80 --test-coverage-functions=80 --test-coverage-branches=80
+          infrastructure/tests/invariants.test.mjs

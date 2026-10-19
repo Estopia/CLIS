@@ -1,0 +1,32 @@
+{
+  "name": "clis",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.3.4",
+  "engines": {
+    "node": "24.x",
+    "pnpm": "12.3.4"
+  },
+  "scripts": {
+    "dev": "pnpm web:dev",
+    "web:dev": "pnpm --dir apps/web dev",
+    "web:build": "pnpm --dir apps/web build",
+    "web:lint": "pnpm --dir apps/web lint",
+    "web:typecheck": "pnpm --dir apps/web typecheck",
+    "web:test": "pnpm --dir apps/web test",
+    "web:smoke": "pnpm --dir apps/web test:e2e",
+    "lint": "pnpm web:lint",
+    "typecheck": "pnpm web:typecheck",
+    "build": "pnpm web:build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "backend:restore": "node scripts/dotnet.mjs restore backend/CLIS.sln",
+    "backend:build": "node scripts/dotnet.mjs build backend/CLIS.sln",
+    "backend:test": "node scripts/dotnet.mjs test backend/CLIS.sln",
+    "infra:build": "node scripts/infra-build.mjs && node scripts/check-infrastructure.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm web:test && pnpm build && pnpm backend:test && pnpm infra:build && pnpm format:check"
+  },
+  "devDependencies": {
+    "prettier": "3.9.10"
+  }
+}
