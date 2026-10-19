@@ -41,9 +41,13 @@ export function createAccessStoreClient({
   workloadToken,
   fetch: fetcher,
 }: AccessStoreClientOptions): AuthStore {
-  const api = createApiClient({ baseUrl, fetch: fetcher });
-  if (new URL(baseUrl).protocol !== 'https:') {
+  createApiClient({ baseUrl });
+  const base = new URL(baseUrl);
+  if (base.protocol !== 'https:') {
     throw new ApiError('configuration', 'The access store API must use HTTPS.');
+  }
+  if (base.pathname !== '/') {
+    throw new ApiError('configuration', 'The access store API base URL must not include a path.');
   }
 
   async function call<Result>(
@@ -61,12 +65,33 @@ export function createAccessStoreClient({
     if (typeof token !== 'string' || !tokenPattern.test(token)) {
       throw new ApiError('configuration', 'The workload credential is unavailable.');
     }
-    return api.request(`/internal/v1/access${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${token}` },
-      json,
-      parse,
+    let status: number | undefined;
+    const api = createApiClient({
+      baseUrl,
+      fetch: async (input, init) => {
+        const response = await (fetcher ?? globalThis.fetch)(input, init);
+        status = response.status;
+        return response;
+      },
     });
+    try {
+      const value = await api.request(`/internal/v1/access${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}` },
+        json,
+        parse,
+      });
+      return { value, status };
+    } catch (error) {
+      // Problem Details may echo request data, so only safe metadata survives.
+      if (error instanceof ApiError) {
+        throw new ApiError(error.kind, error.message, {
+          status: error.status,
+          correlationId: error.correlationId,
+        });
+      }
+      throw error;
+    }
   }
 
   async function body<Result>(
@@ -74,9 +99,22 @@ export function createAccessStoreClient({
     path: string,
     parse: (value: JsonValue) => Result,
   ) {
-    const result = await call(method, path, parse);
-    if (result === undefined) throw new ApiError('response', 'The API returned no content.');
-    return result;
+    const { value, status } = await call(method, path, parse);
+    if (value === undefined || status !== 200)
+      throw new ApiError('response', 'The API returned an unexpected response.');
+    return value;
+  }
+
+  async function noContent(method: 'POST' | 'DELETE', path: string, json?: JsonValue) {
+    const { status } = await call(
+      method,
+      path,
+      () => {
+        throw new Error('Unexpected response body.');
+      },
+      json,
+    );
+    if (status !== 204) throw new ApiError('response', 'The API returned an unexpected response.');
   }
 
   async function unlessStatus<Result>(status: number, action: () => Promise<Result>) {
@@ -91,7 +129,7 @@ export function createAccessStoreClient({
 
   return {
     async putTransaction(key: string, value: SignInTransaction) {
-      await call('POST', '/transactions', () => undefined, {
+      await noContent('POST', '/transactions', {
         transactionDigest: digest(key),
         state: value.state,
         nonce: value.nonce,
@@ -115,7 +153,7 @@ export function createAccessStoreClient({
 
     async completeSignIn(transactionKey, sessionKey, session: ServerSession, previousSessionKey) {
       const completed = await unlessStatus(409, async () => {
-        await call('POST', `/transactions/${digest(transactionKey)}/complete`, () => undefined, {
+        await noContent('POST', `/transactions/${digest(transactionKey)}/complete`, {
           transactionDigest: transactionKey,
           sessionDigest: digest(sessionKey),
           previousSessionDigest:
@@ -128,7 +166,7 @@ export function createAccessStoreClient({
     },
 
     async cancelSignIn(transactionKey: string) {
-      await call('POST', `/transactions/${digest(transactionKey)}/cancel`, () => undefined);
+      await noContent('POST', `/transactions/${digest(transactionKey)}/cancel`);
     },
 
     getSession: (key: string) =>
@@ -146,7 +184,7 @@ export function createAccessStoreClient({
       ),
 
     async deleteSession(key: string) {
-      await call('DELETE', `/sessions/${digest(key)}`, () => undefined);
+      await noContent('DELETE', `/sessions/${digest(key)}`);
     },
   };
 }

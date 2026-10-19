@@ -179,21 +179,103 @@ test('invalid digests never reach the network and insecure bases are refused', a
   );
 });
 
-test('errors never contain either token', async () => {
-  const { client } = harness(() => empty(503));
-  await assert.rejects(
-    client.completeSignIn(transaction, session, {
-      tenantId: 't',
-      objectId: 'o',
-      accessToken: 'synthetic-user-token',
-      createdAt: 1,
-      expiresAt: 2,
-    }),
-    (error: Error) => {
-      assert.doesNotMatch(error.message, /synthetic-(user|workload)-token/);
-      return true;
+const signedIn = {
+  tenantId: 't',
+  objectId: 'o',
+  accessToken: 'synthetic-user-token',
+  createdAt: 1,
+  expiresAt: 2,
+};
+const stored = { state: 's', nonce: 'n', verifier: 'v', createdAt: 1, expiresAt: 2 };
+
+function assertNoSecrets(error: Error, secrets: string[]) {
+  const rendered = [
+    error.message,
+    String(error),
+    JSON.stringify(error),
+    JSON.stringify(Object.fromEntries(Object.entries(error))),
+  ].join('\n');
+  for (const secret of secrets) assert.equal(rendered.includes(secret), false);
+}
+
+test('errors never contain either token, even when the server echoes them', async () => {
+  const problem = () =>
+    new Response(
+      JSON.stringify({
+        title: 'Failure',
+        detail: 'echo synthetic-user-token and synthetic-workload-token',
+      }),
+      { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+    );
+  const { client } = harness(problem);
+  await assert.rejects(client.completeSignIn(transaction, session, signedIn), (error: Error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.kind, 'http');
+    assert.equal(error.status, 503);
+    assertNoSecrets(error, ['synthetic-user-token', 'synthetic-workload-token']);
+    return true;
+  });
+});
+
+test('a failing workload credential never leaks its message', async () => {
+  const seen: string[] = [];
+  const client = createAccessStoreClient({
+    baseUrl: 'https://api.example.test',
+    workloadToken: async () => {
+      throw new Error('credential failure synthetic-secret-value');
     },
-  );
+    fetch: async (input) => {
+      seen.push(String(input));
+      return empty();
+    },
+  });
+  await assert.rejects(client.deleteSession(session), (error: Error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.kind, 'configuration');
+    assertNoSecrets(error, ['synthetic-secret-value']);
+    return true;
+  });
+  assert.equal(seen.length, 0);
+});
+
+test('no-content operations accept only 204, never a JSON or other 2xx response', async () => {
+  const unexpected = [
+    () => json({ ok: true }),
+    () => json({}, 201),
+    () => empty(200),
+    () => empty(205),
+  ];
+  for (const response of unexpected) {
+    const { client } = harness(response);
+    await assert.rejects(client.putTransaction(transaction, stored), ApiError);
+    await assert.rejects(client.completeSignIn(transaction, session, signedIn), ApiError);
+    await assert.rejects(client.cancelSignIn(transaction), ApiError);
+    await assert.rejects(client.deleteSession(session), ApiError);
+  }
+});
+
+test('a 200 JSON response never reports a completed sign-in', async () => {
+  const { client } = harness(() => json({ completed: true }));
+  let result: boolean | undefined;
+  await assert.rejects(async () => {
+    result = await client.completeSignIn(transaction, session, signedIn);
+  }, ApiError);
+  assert.equal(result, undefined);
+});
+
+test('204 on claim or session read is an error, not an empty result', async () => {
+  const { client } = harness(() => empty(204));
+  await assert.rejects(client.claimTransaction(transaction), ApiError);
+  await assert.rejects(client.getSession(session), ApiError);
+});
+
+test('a base URL with a path is a configuration error', () => {
+  for (const baseUrl of ['https://api.example.test/v1', 'https://api.example.test/v1/']) {
+    assert.throws(
+      () => createAccessStoreClient({ baseUrl, workloadToken: async () => 't' }),
+      (error: Error) => error instanceof ApiError && error.kind === 'configuration',
+    );
+  }
 });
 
 test('a missing or malformed workload token fails before any request', async () => {
