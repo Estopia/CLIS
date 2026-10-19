@@ -55,8 +55,10 @@ if (app.Environment.IsDevelopment())
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapHealthChecks("/health").AllowAnonymous();
 app.MapSystemEndpoints();
+app.MapAccessStoreEndpoints();
 app.MapFallback("/{**path}", () => Results.NotFound()).AllowAnonymous();
 app.Run();
 

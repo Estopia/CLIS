@@ -1,8 +1,11 @@
+using Clis.Application.Access;
+using Clis.Infrastructure.Access;
 using Clis.Infrastructure.Configuration;
 using Clis.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Clis.Infrastructure;
 
@@ -25,6 +28,7 @@ public static class DependencyInjection
             services.AddDbContext<ClisDbContext>(options => options.UseSqlServer(connectionString));
         }
 
+        services.TryAddScoped<IAccessSessionStore, UnavailableAccessSessionStore>();
         return services;
     }
 }
