@@ -159,6 +159,34 @@ public sealed class EnvelopeSecretProtectorTests
             new EnvelopeSecretProtector(wrapper).UnprotectAsync(sealedSecret, "p", source.Token));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(257)]
+    public async Task An_empty_or_oversized_purpose_is_a_programmer_error_without_touching_the_key_service(int length)
+    {
+        var wrapper = new TestKeyWrapper();
+        var protector = new EnvelopeSecretProtector(wrapper);
+        var sealedSecret = await protector.ProtectAsync(Secret, "p", default);
+        wrapper.Reset();
+        var purpose = new string('p', length);
+
+        var protect = await Assert.ThrowsAsync<ArgumentException>(() => protector.ProtectAsync(Secret, purpose, default));
+        var unprotect = await Assert.ThrowsAsync<ArgumentException>(() => protector.UnprotectAsync(sealedSecret, purpose, default));
+
+        Assert.Equal("purpose", protect.ParamName);
+        Assert.Equal("purpose", unprotect.ParamName);
+        Assert.Equal(0, wrapper.Calls);
+    }
+
+    [Fact]
+    public async Task A_purpose_of_exactly_256_characters_round_trips()
+    {
+        var protector = new EnvelopeSecretProtector(new TestKeyWrapper());
+        var purpose = new string('p', 256);
+        var sealedSecret = await protector.ProtectAsync(Secret, purpose, default);
+        Assert.Equal(Secret, await protector.UnprotectAsync(sealedSecret, purpose, default));
+    }
+
     private static void AssertZeroed(byte[]? key)
     {
         Assert.NotNull(key);
@@ -174,9 +202,13 @@ public sealed class EnvelopeSecretProtectorTests
         public bool UnwrapInvalidKeyLength { get; init; }
         public byte[]? LastWrappedDataKey { get; private set; }
         public byte[]? LastUnwrappedDataKey { get; private set; }
+        public int Calls { get; private set; }
+
+        public void Reset() => Calls = 0;
 
         public Task<WrappedKey> WrapAsync(byte[] dataKey, CancellationToken cancellationToken)
         {
+            Calls++;
             LastWrappedDataKey = dataKey;
             if (Failure is not null) throw Failure;
             if (Fail) throw new InvalidOperationException("synthetic-key-service-detail");
@@ -190,6 +222,7 @@ public sealed class EnvelopeSecretProtectorTests
 
         public Task<byte[]> UnwrapAsync(WrappedKey key, CancellationToken cancellationToken)
         {
+            Calls++;
             if (Failure is not null) throw Failure;
             if (Fail) throw new InvalidOperationException("synthetic-key-service-detail");
             var value = key.Value;

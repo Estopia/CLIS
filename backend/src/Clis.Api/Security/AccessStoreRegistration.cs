@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Clis.Api.Configuration;
@@ -29,15 +30,16 @@ public static class AccessStoreRegistration
 
     private static bool IsValid(AccessStoreOptions store, AzureAdOptions azure)
     {
-        if (!azure.Enabled || store.PermitLimitPerMinute <= 0 || store.WorkloadClientIds is not { Length: > 0 } ||
+        if (!azure.Enabled || store.PermitLimitPerMinute <= 0 || store.ReadPermitLimitPerMinute <= 0 ||
+            store.WorkloadClientIds is not { Length: > 0 } ||
             !store.WorkloadClientIds.All(id => Guid.TryParse(id, out var guid) && guid != Guid.Empty))
         {
             return false;
         }
 
-        // Caller matching compares parsed GUIDs, so disjointness must too.
-        var userClients = azure.AllowedClientIds.Where(id => Guid.TryParse(id, out _)).Select(Guid.Parse).ToHashSet();
-        return !store.WorkloadClientIds.Any(id => userClients.Contains(Guid.Parse(id)));
+        // Caller matching compares parsed GUIDs, so disjointness must too. The API's own client must never be a workload caller.
+        var excluded = azure.AllowedClientIds.Append(azure.ClientId).Where(id => Guid.TryParse(id, out _)).Select(Guid.Parse).ToHashSet();
+        return !store.WorkloadClientIds.Any(id => excluded.Contains(Guid.Parse(id)));
     }
 
     public static IServiceCollection AddClisAccessStore(this IServiceCollection services)
@@ -46,7 +48,7 @@ public static class AccessStoreRegistration
         services.AddOptions<AccessStoreOptions>()
             .BindConfiguration(AccessStoreOptions.SectionName)
             .Validate<IOptions<AzureAdOptions>>((options, azure) => !options.Enabled || IsValid(options, azure.Value),
-                "Enabled access store requires enabled authentication and explicit, valid workload client IDs that are not approved user callers.")
+                "Enabled access store requires enabled authentication, positive permit limits and explicit, valid workload client IDs that are neither approved user callers nor the API client.")
             .ValidateOnStart();
 
         services.AddAuthentication().AddJwtBearer(WorkloadScheme, _ => { });
@@ -101,14 +103,30 @@ public static class AccessStoreRegistration
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(RateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                context.User.FindFirst("azp")?.Value ?? "anonymous",
-                _ => new FixedWindowRateLimiterOptions
+            options.OnRejected = (context, _) =>
+            {
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
                 {
-                    PermitLimit = context.RequestServices.GetRequiredService<IOptions<AccessStoreOptions>>().Value.PermitLimitPerMinute,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0
-                }));
+                    var seconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+                    context.HttpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+                }
+
+                return ValueTask.CompletedTask;
+            };
+            options.AddPolicy(RateLimitPolicy, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<IOptions<AccessStoreOptions>>().Value;
+                var read = HttpMethods.IsGet(context.Request.Method);
+                // Reads and writes are separate buckets so a write burst cannot starve session lookups.
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    $"{context.User.FindFirst("azp")?.Value ?? "anonymous"}|{(read ? "read" : "write")}",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = read ? limits.ReadPermitLimitPerMinute : limits.PermitLimitPerMinute,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    });
+            });
         });
         return services;
     }

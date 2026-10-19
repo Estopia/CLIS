@@ -1,6 +1,7 @@
 using Clis.Api.Security;
 using Clis.Application.Access;
 using Clis.Contracts.Access;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Clis.Api.Endpoints;
 
@@ -8,13 +9,16 @@ public static class AccessStoreEndpoints
 {
     private const int MaxFieldLength = 256;
     private const int MaxTokenLength = 16384;
+    private const long MaxBodyBytes = 32 * 1024;
 
     public static IEndpointRouteBuilder MapAccessStoreEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/internal/v1/access")
             .RequireAuthorization(AccessStoreRegistration.Policy)
             .RequireRateLimiting(AccessStoreRegistration.RateLimitPolicy)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
             .AddEndpointFilter<NoStoreFilter>()
+            .AddEndpointFilter<HttpsOnlyFilter>()
             .AddEndpointFilter<UnavailableFilter>();
 
         group.MapPost("/transactions", async (CreateSignInTransactionRequest request, IAccessSessionStore store, CancellationToken ct) =>
@@ -108,7 +112,15 @@ public static class AccessStoreEndpoints
         }
     }
 
-    private sealed class UnavailableFilter : IEndpointFilter
+    private sealed class HttpsOnlyFilter : IEndpointFilter
+    {
+        public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
+            context.HttpContext.Request.IsHttps
+                ? next(context)
+                : ValueTask.FromResult<object?>(Results.StatusCode(StatusCodes.Status400BadRequest));
+    }
+
+    private sealed class UnavailableFilter(ILogger<UnavailableFilter> logger) : IEndpointFilter
     {
         public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
         {
@@ -116,8 +128,10 @@ public static class AccessStoreEndpoints
             {
                 return await next(context);
             }
-            catch (AccessStoreUnavailableException)
+            catch (AccessStoreUnavailableException exception)
             {
+                // Type name only: messages and stacks must never reach logs on this path.
+                logger.LogWarning("Access store unavailable: {ExceptionType}.", exception.GetType().Name);
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
         }

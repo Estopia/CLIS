@@ -46,7 +46,7 @@ internal sealed class SyntheticIdentity : IDisposable
 
     public string WorkloadTokenFor(Guid client) => WorkloadToken(claims => claims["azp"] = client.ToString());
 
-    public void Configure(IServiceCollection services, bool accessStoreEnabled = true, int permitLimit = 600)
+    public void Configure(IServiceCollection services, bool accessStoreEnabled = true, int permitLimit = 600, int readPermitLimit = 1200)
     {
         ConfigureAzureAd(services);
         services.PostConfigure<AccessStoreOptions>(options =>
@@ -54,6 +54,7 @@ internal sealed class SyntheticIdentity : IDisposable
             options.Enabled = accessStoreEnabled;
             options.WorkloadClientIds = [WorkloadClient.ToString(), SecondWorkloadClient.ToString()];
             options.PermitLimitPerMinute = permitLimit;
+            options.ReadPermitLimitPerMinute = readPermitLimit;
         });
         ConfigureJwt(services, JwtBearerDefaults.AuthenticationScheme);
         ConfigureJwt(services, AccessStoreRegistration.WorkloadScheme);

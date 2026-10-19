@@ -199,7 +199,9 @@ Implemented and tested locally (plan Tasks 1-6):
   from it. Create, claim, cancel, read and delete need the workload identity and
   an exact digest only.
 - Endpoints: all `/internal/v1/access/*` routes require the workload policy, are
-  rate limited per workload caller, send `Cache-Control: no-store`, validate
+  rate limited per workload caller and operation class (reads have a higher limit
+  than writes) and answer 429 with `Retry-After`, accept HTTPS requests only
+  (plain HTTP is rejected with 400), send `Cache-Control: no-store`, validate
   digests before any store call and map store, key or metadata outages to 503
   with no detail. Session lifetime is capped at fifteen minutes. The API never
   returns the raw session handle.

@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using Clis.Application.Access;
 using Clis.Contracts.Access;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Clis.Integration.Tests;
 
@@ -255,7 +257,7 @@ public sealed class AccessStoreEndpointTests
     [Fact]
     public async Task Rate_limits_are_partitioned_per_approved_workload_caller_and_throttle_with_a_generic_problem()
     {
-        await using var host = new AccessStoreHost(permitLimit: 2);
+        await using var host = new AccessStoreHost(readPermitLimit: 2);
         var tokenA = host.Identity.WorkloadToken();
         var tokenB = host.Identity.WorkloadTokenFor(host.Identity.SecondWorkloadClient);
         using var callerA = host.Client(tokenA);
@@ -281,6 +283,159 @@ public sealed class AccessStoreEndpointTests
             Assert.DoesNotContain("Bearer", body);
             var problem = System.Text.Json.JsonDocument.Parse(body).RootElement;
             Assert.Equal(429, problem.GetProperty("status").GetInt32());
+            var retryAfter = Assert.Single(response.Headers.GetValues("Retry-After"));
+            Assert.InRange(int.Parse(retryAfter, System.Globalization.CultureInfo.InvariantCulture), 1, 60);
+        }
+    }
+
+    [Fact]
+    public async Task Exhausting_the_write_limit_does_not_throttle_reads_for_the_same_caller()
+    {
+        await using var host = new AccessStoreHost(permitLimit: 2, readPermitLimit: 5);
+        using var client = host.Client(host.Identity.WorkloadToken());
+        var write = $"/internal/v1/access/transactions/{Transaction}/cancel";
+
+        var writes = new List<HttpStatusCode>();
+        for (var i = 0; i < 3; i++) writes.Add((await client.PostAsync(write, null)).StatusCode);
+        Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NoContent, HttpStatusCode.TooManyRequests], writes);
+
+        var reads = new List<HttpStatusCode>();
+        for (var i = 0; i < 5; i++) reads.Add((await client.GetAsync($"/internal/v1/access/sessions/{Session}")).StatusCode);
+        Assert.All(reads, status => Assert.Equal(HttpStatusCode.NotFound, status));
+    }
+
+    [Fact]
+    public async Task Exhausting_the_read_limit_does_not_throttle_writes_for_the_same_caller()
+    {
+        await using var host = new AccessStoreHost(permitLimit: 5, readPermitLimit: 2);
+        using var client = host.Client(host.Identity.WorkloadToken());
+        var read = $"/internal/v1/access/sessions/{Session}";
+
+        var reads = new List<HttpStatusCode>();
+        for (var i = 0; i < 3; i++) reads.Add((await client.GetAsync(read)).StatusCode);
+        Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.TooManyRequests], reads);
+
+        var writes = new List<HttpStatusCode>();
+        for (var i = 0; i < 5; i++) writes.Add((await client.DeleteAsync(read)).StatusCode);
+        Assert.All(writes, status => Assert.Equal(HttpStatusCode.NoContent, status));
+    }
+
+    [Fact]
+    public async Task Reads_have_a_higher_default_limit_than_writes()
+    {
+        var defaults = new Clis.Api.Configuration.AccessStoreOptions();
+        Assert.Equal(600, defaults.PermitLimitPerMinute);
+        Assert.Equal(1200, defaults.ReadPermitLimitPerMinute);
+        await using var host = new AccessStoreHost(permitLimit: 1, readPermitLimit: 3);
+        using var client = host.Client(host.Identity.WorkloadToken());
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/internal/v1/access/sessions/{Session}")).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task A_plain_http_request_is_a_generic_400_before_validation_or_the_store()
+    {
+        await using var host = new AccessStoreHost();
+        using var client = host.Client(host.Identity.WorkloadToken(), https: false);
+        var token = host.Identity.UserToken();
+
+        var responses = new[]
+        {
+            await client.PostAsJsonAsync("/internal/v1/access/transactions", new CreateSignInTransactionRequest(Transaction, "s", "n", "v")),
+            await client.PostAsJsonAsync($"/internal/v1/access/transactions/{Transaction}/complete",
+                new CompleteSignInRequest(Transaction, Session, null, token)),
+            await client.GetAsync($"/internal/v1/access/sessions/{Session}"),
+            await client.DeleteAsync($"/internal/v1/access/sessions/{Session}")
+        };
+
+        foreach (var response in responses)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(token, body);
+            var problem = System.Text.Json.JsonDocument.Parse(body).RootElement;
+            Assert.Equal("Bad Request", problem.GetProperty("title").GetString());
+            Assert.False(problem.TryGetProperty("detail", out _));
+            response.Dispose();
+        }
+
+        Assert.Empty(host.Store.Calls);
+    }
+
+    [Fact]
+    public async Task An_oversized_request_body_is_rejected_with_413_before_the_store()
+    {
+        await using var host = new AccessStoreHost();
+        await using var limited = host.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter, EnforcedBodyLimit>()));
+        using var client = limited.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost")
+        });
+        client.DefaultRequestHeaders.Authorization = new("Bearer", host.Identity.WorkloadToken());
+        using var content = new StringContent(
+            $"{{\"transactionDigest\":\"{Transaction}\",\"state\":\"{new string('x', 40_000)}\",\"nonce\":\"n\",\"codeVerifier\":\"v\"}}",
+            System.Text.Encoding.UTF8, "application/json");
+
+        var response = await client.PostAsync("/internal/v1/access/transactions", content);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Empty(host.Store.Calls);
+    }
+
+    [Fact]
+    public async Task A_request_just_above_the_token_limit_but_inside_the_body_limit_is_a_400()
+    {
+        await using var host = new AccessStoreHost();
+        using var client = host.Client(host.Identity.WorkloadToken());
+        var response = await client.PostAsJsonAsync($"/internal/v1/access/transactions/{Transaction}/complete",
+            new CompleteSignInRequest(Transaction, Session, null, new string('x', 20_000)));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(host.Store.Calls);
+    }
+
+    [Fact]
+    public async Task Store_outage_logs_only_the_exception_type_at_warning()
+    {
+        var logs = new LevelCapturingLoggerProvider();
+        await using var host = new AccessStoreHost(logs: logs);
+        host.Store.Unavailable = true;
+        using var client = host.Client(host.Identity.WorkloadToken());
+        var token = host.Identity.UserToken();
+
+        var response = await client.PostAsJsonAsync($"/internal/v1/access/transactions/{Transaction}/complete",
+            new CompleteSignInRequest(Transaction, Session, null, token));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+
+        var entries = logs.Entries.ToArray();
+        var warning = Assert.Single(entries, entry => entry.Level == LogLevel.Warning &&
+            entry.Text.Contains("AccessStoreUnavailableException", StringComparison.Ordinal));
+        Assert.StartsWith("Clis.", warning.Text, StringComparison.Ordinal);
+        var text = string.Join('\n', entries.Select(entry => entry.Text));
+        Assert.DoesNotContain(token, text);
+        Assert.DoesNotContain(Session, text);
+        Assert.DoesNotContain("The access store is unavailable", text);
+        Assert.DoesNotContain("   at ", text);
+    }
+
+    private sealed record LogEntry(LogLevel Level, string Text);
+
+    private sealed class LevelCapturingLoggerProvider : ILoggerProvider
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<LogEntry> Entries { get; } = new();
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(Entries, categoryName);
+        public void Dispose() { }
+
+        private sealed class CapturingLogger(System.Collections.Concurrent.ConcurrentQueue<LogEntry> entries, string categoryName) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter) => entries.Enqueue(new LogEntry(logLevel, $"{categoryName}: {formatter(state, exception)} {exception}"));
         }
     }
 }

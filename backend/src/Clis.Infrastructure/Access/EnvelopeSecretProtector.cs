@@ -9,6 +9,7 @@ public sealed class EnvelopeSecretProtector : ISecretProtector
     private const int KeyBytes = 32;
     private const int NonceBytes = 12;
     private const int TagBytes = 16;
+    private const int MaxPurposeLength = 256;
 
     private readonly IKeyWrapper keyWrapper;
 
@@ -19,6 +20,7 @@ public sealed class EnvelopeSecretProtector : ISecretProtector
 
     public async Task<ProtectedSecret> ProtectAsync(byte[] plaintext, string purpose, CancellationToken cancellationToken)
     {
+        RequireValidPurpose(purpose);
         var dataKey = RandomNumberGenerator.GetBytes(KeyBytes);
         try
         {
@@ -49,6 +51,7 @@ public sealed class EnvelopeSecretProtector : ISecretProtector
 
     public async Task<byte[]> UnprotectAsync(ProtectedSecret secret, string purpose, CancellationToken cancellationToken)
     {
+        RequireValidPurpose(purpose);
         byte[]? dataKey = null;
         try
         {
@@ -70,6 +73,14 @@ public sealed class EnvelopeSecretProtector : ISecretProtector
         finally
         {
             if (dataKey is not null) CryptographicOperations.ZeroMemory(dataKey);
+        }
+    }
+
+    private static void RequireValidPurpose(string purpose)
+    {
+        if (string.IsNullOrEmpty(purpose) || purpose.Length > MaxPurposeLength)
+        {
+            throw new ArgumentException("The purpose must be 1 to 256 characters.", nameof(purpose));
         }
     }
 }

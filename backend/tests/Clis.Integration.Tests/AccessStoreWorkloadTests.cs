@@ -163,6 +163,11 @@ public sealed class AccessStoreWorkloadTests : IDisposable
     [InlineData("empty-guid")]
     [InlineData("permit-zero")]
     [InlineData("permit-negative")]
+    [InlineData("read-permit-zero")]
+    [InlineData("read-permit-negative")]
+    [InlineData("overlap-api-client")]
+    [InlineData("overlap-api-client-uppercase")]
+    [InlineData("overlap-api-client-without-hyphens")]
     [InlineData("authentication-off")]
     public async Task Enabled_access_store_requires_valid_disjoint_workload_ids_a_positive_permit_and_enabled_authentication(string fault)
     {
@@ -180,6 +185,11 @@ public sealed class AccessStoreWorkloadTests : IDisposable
                     case "empty-guid": options.WorkloadClientIds = [Guid.Empty.ToString()]; break;
                     case "permit-zero": options.PermitLimitPerMinute = 0; break;
                     case "permit-negative": options.PermitLimitPerMinute = -1; break;
+                    case "read-permit-zero": options.ReadPermitLimitPerMinute = 0; break;
+                    case "read-permit-negative": options.ReadPermitLimitPerMinute = -1; break;
+                    case "overlap-api-client": options.WorkloadClientIds = [identity.Api.ToString()]; break;
+                    case "overlap-api-client-uppercase": options.WorkloadClientIds = [identity.Api.ToString().ToUpperInvariant()]; break;
+                    case "overlap-api-client-without-hyphens": options.WorkloadClientIds = [identity.Api.ToString("N")]; break;
                 }
             })).ConfigureTestServices(services =>
             {
