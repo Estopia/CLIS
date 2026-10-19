@@ -10,6 +10,13 @@ The API access-control foundation is implemented and tested with offline signed 
 
 [ADR-0007](../architecture/decisions/ADR-0007-identity-and-tenancy.md) records the single-directory model, exact API token validation, delegated scope, server-owned `(tid, oid)` membership, organisation/laboratory permissions and future same-origin session boundary. A route/header or stale token laboratory claim cannot grant membership. The default policy protects new mapped endpoints; future business routes must additionally require their explicit laboratory permission and pass the verified scope into persistence. No browser token storage, test authentication handler or in-application token issuer is introduced.
 
+Enabled authentication also requires an explicit `AzureAd:AllowedClientIds`
+allow-list. The cryptographically validated token must identify one approved v2
+calling application in `azp`; this never grants user or laboratory permission on
+its own. Default configuration has an empty list and authentication disabled.
+Changing approval configuration requires a restart. This is a local control, not
+evidence of real Entra consent, confidential-client authentication or live login.
+
 Persistence, messaging and Application Insights export are disabled by default. Local startup must need no database, Azure credentials or directory lookup. Structured local logs are for diagnostics; no application analytics are included. Set the [tooling telemetry opt-outs](../development/getting-started.md#restore) before installation and builds.
 
 ## Required Safeguards

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Clis.Api.Configuration;
 using Clis.Api.Errors;
 using Clis.Api.Middleware;
 using Clis.Infrastructure.Configuration;
@@ -236,6 +237,8 @@ internal sealed class BootstrapFactory(string environment) : WebApplicationFacto
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
+        builder.ConfigureServices(services => services.Configure<AzureAdOptions>(options =>
+            options.AllowedClientIds = []));
     }
 
     protected override IHost CreateHost(IHostBuilder builder)

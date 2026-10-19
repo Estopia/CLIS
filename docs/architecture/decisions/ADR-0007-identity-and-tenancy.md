@@ -20,6 +20,14 @@ disconnected; no synthetic identity may become a runnable login bypass.
   tenant-specific HTTPS issuer. Validate expiry/not-before with 30 seconds of
   clock skew, non-empty `oid`, matching `tid`, and the delegated `clis.access`
   scope. An ID token or an application role alone does not grant user access.
+- Require an explicit, non-empty `AzureAd:AllowedClientIds` list when
+  authentication is enabled. Every entry must be a valid non-empty GUID. After
+  cryptographic validation, exactly one v2 `azp` claim must match an approved
+  calling application. Missing, malformed, duplicated or unapproved callers and
+  the v1 `appid` substitute are rejected. This restricts token acceptance; it is
+  not proof of possession or a replacement for delegated scope, user membership,
+  PKCE, confidential-client authentication or future session controls. Configure
+  only separately approved clients, and restart after changing the allow-list.
 - New mapped endpoints require authenticated delegated access by default.
   Explicit public exceptions are liveness, System metadata, Development OpenAPI
   and the safe unknown-route 404 handler. No business endpoint is introduced.
@@ -69,8 +77,9 @@ membership isolation, forged selection, revocation and changed laboratory access
 No private signing key or usable token is persisted.
 
 Authentication is disabled by default (`AzureAd:Enabled=false`). When explicitly
-enabled later, tenant/API IDs must be valid non-empty GUIDs and Audience must equal
-ClientId. Live enabling requires separate permission because token validation can
+enabled later, tenant/API IDs and allowed caller IDs must be valid non-empty GUIDs,
+the allow-list must not be empty, and Audience must equal ClientId.
+Live enabling requires separate permission because token validation can
 retrieve Entra metadata/signing keys. There is no configured authority, metadata
 retrieval or token acceptance in the default mode.
 
@@ -82,4 +91,5 @@ local validation behaviour, not real Entra compatibility or production readiness
 
 References: [Microsoft JWT bearer guidance](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0),
 [Entra access tokens](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens),
+[Entra token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference),
 [First Result plan](../../superpowers/plans/2026-10-18-first-result.md).

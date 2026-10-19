@@ -17,7 +17,7 @@ Bootstrap tests verify a small engineering shell, not clinical safety, real inte
 
 System metadata and the offline access-control boundary are tested. There are no clinical rule, persistence or analyser-protocol behaviours to claim as tested. The Worker lifecycle and simulator output also need local startup checks during integration; a host that compiles is not proof that cancellation or defaults behave correctly.
 
-`AccessControlTests` adds 37 integration cases using ephemeral RSA-signed tokens,
+`AccessControlTests` adds 47 integration cases using ephemeral RSA-signed tokens,
 fresh synthetic identifiers and static OIDC metadata. A rejecting backchannel
 prevents external identity calls. Test-only probe endpoints verify default 401,
 exact issuer/audience/signature/lifetime checks, disabled-mode rejection, scoped
@@ -26,6 +26,9 @@ membership revocation and changed laboratory access with an unchanged token.
 Additional cases exercise the default delegated-scope policy and capture JWT and
 membership-failure diagnostics to verify that raw tokens and sensitive exception
 messages do not appear in logs or responses.
+Caller cases reject missing, malformed, duplicate and unapproved `azp` claims or
+legacy substitutes, and verify startup rejection of missing/invalid approval
+lists. Positive token cases use an explicitly approved synthetic calling client.
 Real JWT validation is not replaced by a mock authentication handler. The runnable
 provider denies all membership; only the test assembly can grant fixture access.
 Live login, directory account revocation, browser sessions and SQL-backed isolation

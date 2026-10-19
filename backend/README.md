@@ -70,10 +70,15 @@ neither can be enabled by the developer's shell. No telemetry exporter or cloud
 discovery is registered by default. Do not log patient data by default.
 
 API `AzureAd:Enabled=false` prevents token acceptance and metadata discovery.
-`TenantId`, `ClientId` and `Audience` remain blank. Corresponding environment names
+`TenantId`, `ClientId` and `Audience` remain blank; `AllowedClientIds` defaults to
+an empty list. Corresponding environment names
 use double underscores, for example `AzureAd__TenantId`. Do not enable the live
 integration without separate permission. Enabled configuration requires a valid
-tenant/API client ID and an exact matching v2 API audience. The supported JWT
+tenant/API client ID, an exact matching v2 API audience and an explicit non-empty
+list of approved caller GUIDs. Future environment configuration uses indexed names
+such as `AzureAd__AllowedClientIds__0`; no real values are supplied here. A token's
+single v2 `azp` must match an approved client. Restart after changing the list.
+The supported JWT
 handler verifies signature, issuer, audience and lifetime; delegated access also
 requires `clis.access`. Laboratory permission checks use server-owned membership,
 not browser headers or token organisation claims. The shipped membership provider

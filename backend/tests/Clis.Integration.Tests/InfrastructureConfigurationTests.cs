@@ -2,6 +2,7 @@ using System.Data;
 using Clis.Api.Configuration;
 using Clis.Infrastructure;
 using Clis.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,6 +49,22 @@ public sealed class InfrastructureConfigurationTests
     }
 
     [Fact]
+    public async Task Base_fixture_clears_inherited_allowed_calling_applications()
+    {
+        var inheritedClientId = Guid.NewGuid().ToString();
+        await using var factory = new BootstrapFactory("Production").WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["AzureAd:AllowedClientIds:0"] = inheritedClientId })));
+        using var client = factory.CreateClient();
+        var configuration = factory.Services.GetRequiredService<IConfiguration>();
+        var options = factory.Services.GetRequiredService<IOptions<AzureAdOptions>>().Value;
+
+        Assert.Equal(inheritedClientId, configuration["AzureAd:AllowedClientIds:0"]);
+        Assert.Empty(options.AllowedClientIds);
+        Assert.False(options.Enabled);
+    }
+
+    [Fact]
     public async Task Authentication_services_are_registered_but_identity_integration_is_disabled()
     {
         await using var factory = new BootstrapFactory("Production");
@@ -57,6 +74,7 @@ public sealed class InfrastructureConfigurationTests
         Assert.Equal(string.Empty, options.TenantId);
         Assert.Equal(string.Empty, options.ClientId);
         Assert.Equal(string.Empty, options.Audience);
+        Assert.Empty(options.AllowedClientIds);
         Assert.False(options.Enabled);
         Assert.NotNull(factory.Services.GetService<Microsoft.AspNetCore.Authentication.IAuthenticationService>());
         var bearer = factory.Services.GetRequiredService<IOptionsMonitor<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>>()

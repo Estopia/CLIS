@@ -25,6 +25,7 @@ public sealed class AccessControlTests : IDisposable
 {
     private readonly Guid tenant = Guid.NewGuid();
     private readonly Guid audience = Guid.NewGuid();
+    private readonly Guid callingClient = Guid.NewGuid();
     private readonly Guid subject = Guid.NewGuid();
     private readonly Guid organisation = Guid.NewGuid();
     private readonly Guid laboratory = Guid.NewGuid();
@@ -123,6 +124,12 @@ public sealed class AccessControlTests : IDisposable
     [InlineData("missing-subject")]
     [InlineData("duplicate-subject")]
     [InlineData("version")]
+    [InlineData("unapproved-caller")]
+    [InlineData("missing-caller")]
+    [InlineData("malformed-caller")]
+    [InlineData("empty-caller")]
+    [InlineData("duplicate-caller")]
+    [InlineData("legacy-caller")]
     [InlineData("malformed")]
     public async Task Invalid_tokens_return_safe_401_without_external_calls(string fault)
     {
@@ -230,6 +237,24 @@ public sealed class AccessControlTests : IDisposable
         Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => factory.CreateClient());
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("malformed")]
+    [InlineData("empty-guid")]
+    [InlineData("partly-invalid")]
+    public async Task Enabled_authentication_requires_an_explicit_valid_caller_allow_list(string fault)
+    {
+        await using var factory = CreateFactory().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<AzureAdOptions>(options => options.AllowedClientIds = fault switch
+            {
+                "missing" => [],
+                "empty-guid" => [Guid.Empty.ToString()],
+                "partly-invalid" => [callingClient.ToString(), "invalid"],
+                _ => ["invalid"]
+            })));
+        Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => factory.CreateClient());
+    }
+
     public void Dispose() => signingKey.Dispose();
 
     private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> CreateFactory(
@@ -243,6 +268,7 @@ public sealed class AccessControlTests : IDisposable
                 options.TenantId = tenant.ToString();
                 options.ClientId = audience.ToString();
                 options.Audience = audience.ToString();
+                options.AllowedClientIds = [callingClient.ToString()];
             });
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {
@@ -267,7 +293,7 @@ public sealed class AccessControlTests : IDisposable
             ["oid"] = subject.ToString(),
             ["ver"] = "2.0",
             ["scp"] = $"other.scope {AccessControlRegistration.DelegatedScope}",
-            ["azp"] = Guid.NewGuid().ToString(),
+            ["azp"] = callingClient.ToString(),
             ["roles"] = new[] { "Administrator" },
             ["organisationId"] = organisation.ToString(),
             ["laboratoryId"] = laboratory.ToString()
@@ -282,6 +308,12 @@ public sealed class AccessControlTests : IDisposable
             case "missing-subject": claims.Remove("oid"); break;
             case "duplicate-subject": claims["oid"] = new[] { subject.ToString(), Guid.NewGuid().ToString() }; break;
             case "version": claims["ver"] = "1.0"; break;
+            case "unapproved-caller": claims["azp"] = Guid.NewGuid().ToString(); break;
+            case "missing-caller": claims.Remove("azp"); break;
+            case "malformed-caller": claims["azp"] = "invalid"; break;
+            case "empty-caller": claims["azp"] = Guid.Empty.ToString(); break;
+            case "duplicate-caller": claims["azp"] = new[] { callingClient.ToString(), Guid.NewGuid().ToString() }; break;
+            case "legacy-caller": claims.Remove("azp"); claims["appid"] = callingClient.ToString(); break;
             case "missing-scope":
             case "machine": claims.Remove("scp"); break;
             case "wrong-scope": claims["scp"] = "another.scope"; break;

@@ -75,3 +75,24 @@ No new branch, worktree or licence was created.
 ## Next Work
 
 The user subsequently authorised local programming under [CLIS Milestone 1: First Result](../superpowers/plans/2026-10-18-first-result.md). Task 1's offline access-control foundation is implemented; its live-login/browser-session/persistent-membership gates are not complete. [ADR-0007](../architecture/decisions/ADR-0007-identity-and-tenancy.md) records the decisions. The final aggregate `pnpm check` passes; the backend passes **83 tests in both Debug and Release**, including **37 new access cases**, with locked restore. Native .NET/Bicep formatting and all 30 infrastructure tests pass; infrastructure coverage is 98.02% lines, 98.80% branches and 100% functions. A focused security review found no blocking issue; its default-scope and diagnostic-privacy test suggestions were added and passed. Authentication remains disabled by default and the runnable membership provider denies all access. No business API, database schema, Azure operation or real tenant login was introduced.
+
+## Continuation On 19 October 2026
+
+The verified initial foundation was committed as `8609bef` following the user's
+explicit request. The original PRD and its intentional Markdown line breaks were
+preserved. The pre-commit browser suite passed all 3 cases and all 15 Bicep sources
+compiled; one wrapper-formatting difference was corrected with the pinned
+formatter and checked again.
+
+The next local increment requires an explicit approved calling-application list
+and validates each signed v2 `azp` claim. Five new negative cases first reproduced
+accepted unapproved/missing/malformed callers; all caller cases pass after the
+change. The backend now passes **94 tests in Debug and Release**, including
+**47 access cases**, after locked restore. Review identified an inherited caller
+list affecting the default-options test; this was reproduced, isolated in the
+base fixture and covered by a regression. All 53 focused access/configuration
+cases also pass with a synthetic inherited caller value. The follow-up review
+found no remaining issue. No dependency or database change was needed.
+Authentication stays disabled, membership stays deny-all, and the live
+Entra/session/persistence gates remain open. No Azure resources were created or
+modified.

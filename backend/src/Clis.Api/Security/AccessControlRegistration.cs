@@ -25,6 +25,10 @@ public static class AccessControlRegistration
                  Guid.TryParse(options.ClientId, out var client) && client != Guid.Empty &&
                  options.Audience == options.ClientId),
                 "Enabled authentication requires a tenant ID, API client ID and matching v2 API audience.")
+            .Validate(options => !options.Enabled ||
+                (options.AllowedClientIds is { Length: > 0 } && options.AllowedClientIds.All(clientId =>
+                    Guid.TryParse(clientId, out var approvedClient) && approvedClient != Guid.Empty)),
+                "Enabled authentication requires explicit, valid allowed client IDs.")
             .ValidateOnStart();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
@@ -65,12 +69,15 @@ public static class AccessControlRegistration
                 {
                     var tenants = context.Principal?.FindAll("tid").ToArray() ?? [];
                     var subjects = context.Principal?.FindAll("oid").ToArray() ?? [];
+                    var callers = context.Principal?.FindAll("azp").ToArray() ?? [];
                     if (tenants.Length != 1 || !Guid.TryParse(tenants[0].Value, out var tenant) ||
                         tenant != Guid.Parse(identity.TenantId) || subjects.Length != 1 ||
                         !Guid.TryParse(subjects[0].Value, out var subject) || subject == Guid.Empty ||
+                        callers.Length != 1 || !Guid.TryParse(callers[0].Value, out var caller) ||
+                        !identity.AllowedClientIds.Any(clientId => Guid.Parse(clientId) == caller) ||
                         context.Principal?.FindFirst("ver")?.Value != "2.0")
                     {
-                        context.Fail("The access token does not identify an accepted tenant and subject.");
+                        context.Fail("The access token does not identify an accepted tenant, subject and calling application.");
                     }
                     return Task.CompletedTask;
                 };
