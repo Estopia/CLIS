@@ -19,7 +19,8 @@ internal sealed class SyntheticIdentity : IDisposable
     public Guid Subject { get; } = Guid.NewGuid();
     public string Issuer => $"https://login.microsoftonline.com/{Tenant}/v2.0";
 
-    public string UserToken(Action<Dictionary<string, object>>? mutate = null, TimeSpan? lifetime = null) =>
+    public string UserToken(Action<Dictionary<string, object>>? mutate = null, TimeSpan? lifetime = null,
+        Action<SecurityTokenDescriptor>? shape = null) =>
         Create(new Dictionary<string, object>
         {
             ["tid"] = Tenant.ToString(),
@@ -27,12 +28,13 @@ internal sealed class SyntheticIdentity : IDisposable
             ["ver"] = "2.0",
             ["scp"] = AccessControlRegistration.DelegatedScope,
             ["azp"] = UserClient.ToString()
-        }, mutate, lifetime);
+        }, mutate, lifetime, shape);
 
     public Guid WorkloadClient { get; } = Guid.NewGuid();
     public Guid SecondWorkloadClient { get; } = Guid.NewGuid();
 
-    public string WorkloadToken(Action<Dictionary<string, object>>? mutate = null) =>
+    public string WorkloadToken(Action<Dictionary<string, object>>? mutate = null, TimeSpan? lifetime = null,
+        Action<SecurityTokenDescriptor>? shape = null) =>
         Create(new Dictionary<string, object>
         {
             ["tid"] = Tenant.ToString(),
@@ -40,7 +42,7 @@ internal sealed class SyntheticIdentity : IDisposable
             ["ver"] = "2.0",
             ["roles"] = new[] { AccessStoreOptions.RequiredRole },
             ["azp"] = WorkloadClient.ToString()
-        }, mutate, null);
+        }, mutate, lifetime, shape);
 
     public string WorkloadTokenFor(Guid client) => WorkloadToken(claims => claims["azp"] = client.ToString());
 
@@ -57,20 +59,26 @@ internal sealed class SyntheticIdentity : IDisposable
         ConfigureJwt(services, AccessStoreRegistration.WorkloadScheme);
     }
 
-    internal string Create(Dictionary<string, object> claims, Action<Dictionary<string, object>>? mutate, TimeSpan? lifetime)
+    public SigningCredentials Credentials(string algorithm = SecurityAlgorithms.RsaSha256) =>
+        new(new RsaSecurityKey(signingKey) { KeyId = "synthetic-test" }, algorithm);
+
+    internal string Create(Dictionary<string, object> claims, Action<Dictionary<string, object>>? mutate, TimeSpan? lifetime,
+        Action<SecurityTokenDescriptor>? shape = null)
     {
         mutate?.Invoke(claims);
+        var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(10));
+        var notBefore = new[] { DateTime.UtcNow.AddMinutes(-1), expires.AddMinutes(-1) }.Min();
         var descriptor = new SecurityTokenDescriptor
         {
             Issuer = Issuer,
             Audience = Api.ToString(),
             Claims = claims,
-            IssuedAt = DateTime.UtcNow.AddMinutes(-1),
-            NotBefore = DateTime.UtcNow.AddMinutes(-1),
-            Expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(10)),
-            SigningCredentials = new SigningCredentials(
-                new RsaSecurityKey(signingKey) { KeyId = "synthetic-test" }, SecurityAlgorithms.RsaSha256)
+            IssuedAt = notBefore,
+            NotBefore = notBefore,
+            Expires = expires,
+            SigningCredentials = Credentials()
         };
+        shape?.Invoke(descriptor);
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
     }
 

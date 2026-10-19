@@ -27,16 +27,25 @@ public static class AccessStoreRegistration
             user.FindAll("roles").Any(role => role.Value == AccessStoreOptions.RequiredRole);
     }
 
+    private static bool IsValid(AccessStoreOptions store, AzureAdOptions azure)
+    {
+        if (!azure.Enabled || store.PermitLimitPerMinute <= 0 || store.WorkloadClientIds is not { Length: > 0 } ||
+            !store.WorkloadClientIds.All(id => Guid.TryParse(id, out var guid) && guid != Guid.Empty))
+        {
+            return false;
+        }
+
+        // Caller matching compares parsed GUIDs, so disjointness must too.
+        var userClients = azure.AllowedClientIds.Where(id => Guid.TryParse(id, out _)).Select(Guid.Parse).ToHashSet();
+        return !store.WorkloadClientIds.Any(id => userClients.Contains(Guid.Parse(id)));
+    }
+
     public static IServiceCollection AddClisAccessStore(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<AccessStoreOptions>()
             .BindConfiguration(AccessStoreOptions.SectionName)
-            .Validate<IOptions<AzureAdOptions>>((options, azure) => !options.Enabled ||
-                (azure.Value.Enabled && options.PermitLimitPerMinute > 0 &&
-                 options.WorkloadClientIds is { Length: > 0 } &&
-                 options.WorkloadClientIds.All(id => Guid.TryParse(id, out var guid) && guid != Guid.Empty) &&
-                 !options.WorkloadClientIds.Intersect(azure.Value.AllowedClientIds, StringComparer.OrdinalIgnoreCase).Any()),
+            .Validate<IOptions<AzureAdOptions>>((options, azure) => !options.Enabled || IsValid(options, azure.Value),
                 "Enabled access store requires enabled authentication and explicit, valid workload client IDs that are not approved user callers.")
             .ValidateOnStart();
 

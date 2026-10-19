@@ -28,7 +28,11 @@ public sealed class DelegatedTokenValidator(IOptionsMonitor<JwtBearerOptions> be
             {
                 parameters.IssuerSigningKeys = (await manager.GetConfigurationAsync(cancellationToken)).SigningKeys;
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
             {
                 throw new AccessStoreUnavailableException();
             }

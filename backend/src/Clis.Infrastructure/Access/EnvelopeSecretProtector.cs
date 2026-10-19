@@ -33,7 +33,7 @@ public sealed class EnvelopeSecretProtector : ISecretProtector
 
             return new ProtectedSecret(ciphertext, nonce, tag, await keyWrapper.WrapAsync(dataKey, cancellationToken));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
@@ -59,7 +59,7 @@ public sealed class EnvelopeSecretProtector : ISecretProtector
             aes.Decrypt(secret.Nonce, secret.Ciphertext, secret.Tag, plaintext, Encoding.UTF8.GetBytes(purpose));
             return plaintext;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }

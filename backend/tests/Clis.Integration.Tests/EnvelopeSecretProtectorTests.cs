@@ -115,6 +115,50 @@ public sealed class EnvelopeSecretProtectorTests
         AssertZeroed(wrapper.LastUnwrappedDataKey);
     }
 
+    [Fact]
+    public async Task Protect_surfaces_a_key_service_timeout_without_caller_cancellation_as_unavailable()
+    {
+        var wrapper = new TestKeyWrapper { Failure = new TaskCanceledException("synthetic-timeout-detail") };
+        var error = await Assert.ThrowsAsync<AccessStoreUnavailableException>(() =>
+            new EnvelopeSecretProtector(wrapper).ProtectAsync(Secret, "p", default));
+        Assert.DoesNotContain("synthetic-timeout-detail", error.ToString());
+        AssertZeroed(wrapper.LastWrappedDataKey);
+    }
+
+    [Fact]
+    public async Task Unprotect_surfaces_a_key_service_timeout_without_caller_cancellation_as_unavailable()
+    {
+        var sealedSecret = await new EnvelopeSecretProtector(new TestKeyWrapper()).ProtectAsync(Secret, "p", default);
+        var wrapper = new TestKeyWrapper { Failure = new TaskCanceledException("synthetic-timeout-detail") };
+        var error = await Assert.ThrowsAsync<AccessStoreUnavailableException>(() =>
+            new EnvelopeSecretProtector(wrapper).UnprotectAsync(sealedSecret, "p", default));
+        Assert.DoesNotContain("synthetic-timeout-detail", error.ToString());
+    }
+
+    [Fact]
+    public async Task Protect_propagates_caller_cancellation_and_still_zeroes_the_data_key()
+    {
+        using var source = new CancellationTokenSource();
+        await source.CancelAsync();
+        var wrapper = new TestKeyWrapper { Failure = new OperationCanceledException(source.Token) };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new EnvelopeSecretProtector(wrapper).ProtectAsync(Secret, "p", source.Token));
+        AssertZeroed(wrapper.LastWrappedDataKey);
+    }
+
+    [Fact]
+    public async Task Unprotect_propagates_caller_cancellation()
+    {
+        var sealedSecret = await new EnvelopeSecretProtector(new TestKeyWrapper()).ProtectAsync(Secret, "p", default);
+        using var source = new CancellationTokenSource();
+        await source.CancelAsync();
+        var wrapper = new TestKeyWrapper { Failure = new OperationCanceledException(source.Token) };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new EnvelopeSecretProtector(wrapper).UnprotectAsync(sealedSecret, "p", source.Token));
+    }
+
     private static void AssertZeroed(byte[]? key)
     {
         Assert.NotNull(key);
@@ -126,6 +170,7 @@ public sealed class EnvelopeSecretProtectorTests
     {
         private readonly byte[] keyEncryptionKey = RandomNumberGenerator.GetBytes(32);
         public bool Fail { get; init; }
+        public Exception? Failure { get; init; }
         public bool UnwrapInvalidKeyLength { get; init; }
         public byte[]? LastWrappedDataKey { get; private set; }
         public byte[]? LastUnwrappedDataKey { get; private set; }
@@ -133,6 +178,7 @@ public sealed class EnvelopeSecretProtectorTests
         public Task<WrappedKey> WrapAsync(byte[] dataKey, CancellationToken cancellationToken)
         {
             LastWrappedDataKey = dataKey;
+            if (Failure is not null) throw Failure;
             if (Fail) throw new InvalidOperationException("synthetic-key-service-detail");
             var nonce = RandomNumberGenerator.GetBytes(12);
             var ciphertext = new byte[dataKey.Length];
@@ -144,6 +190,7 @@ public sealed class EnvelopeSecretProtectorTests
 
         public Task<byte[]> UnwrapAsync(WrappedKey key, CancellationToken cancellationToken)
         {
+            if (Failure is not null) throw Failure;
             if (Fail) throw new InvalidOperationException("synthetic-key-service-detail");
             var value = key.Value;
             var plaintext = new byte[value.Length - 28];

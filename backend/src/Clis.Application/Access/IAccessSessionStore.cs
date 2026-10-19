@@ -1,13 +1,14 @@
 namespace Clis.Application.Access;
 
-public record NewSignInTransaction(string Digest, string State, string Nonce, string CodeVerifier);
+public sealed record NewSignInTransaction(string Digest, string State, string Nonce, string CodeVerifier);
 
-public record ClaimedSignInTransaction(string State, string Nonce, string CodeVerifier, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
+public sealed record ClaimedSignInTransaction(string State, string Nonce, string CodeVerifier, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
 
-public record SignInCompletion(string TransactionDigest, string SessionDigest, string? PreviousSessionDigest, AccessSubject Subject, string AccessToken, DateTimeOffset ExpiresAt);
+public sealed record SignInCompletion(string TransactionDigest, string SessionDigest, string? PreviousSessionDigest, AccessSubject Subject, string AccessToken, DateTimeOffset ExpiresAt);
 
-public record StoredSession(AccessSubject Subject, string AccessToken, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
+public sealed record StoredSession(AccessSubject Subject, string AccessToken, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
 
+/// <summary>Operations are atomic across API instances; implementations throw <see cref="AccessStoreUnavailableException"/> on any infrastructure failure.</summary>
 public interface IAccessSessionStore
 {
     Task<bool> CreateTransactionAsync(NewSignInTransaction transaction, CancellationToken cancellationToken);
