@@ -96,3 +96,42 @@ found no remaining issue. No dependency or database change was needed.
 Authentication stays disabled, membership stays deny-all, and the live
 Entra/session/persistence gates remain open. No Azure resources were created or
 modified.
+
+## Authorised Azure Setup On 19 October 2026
+
+The preceding no-Azure statements describe the historical local-only runs. The
+user subsequently authorised Azure CLI login and minimal development Entra setup.
+No Azure infrastructure was deployed during this continuation.
+
+- Installed Azure CLI 2.91.0 through Homebrew. Its dependencies updated
+  `ca-certificates` and installed/linked OpenSSL 4; existing third-party tap trust
+  and Docker configuration were not changed.
+- Completed browser-based operator sign-in using the separate
+  `AZURE_CONFIG_DIR="$HOME/.azure-clis"` profile with CLI telemetry and file
+  logging disabled. AzureCloud and the sole enabled/default subscription were
+  verified without recording real identifiers in the repository.
+- Created and read back `CLIS Development API` and `CLIS Development Web BFF`,
+  following [ADR-0007](../architecture/decisions/ADR-0007-identity-and-tenancy.md).
+  Verified single-tenant configuration, v2 API tokens, the admin-consent
+  `clis.access` scope, the exact BFF permission reference and one local web
+  callback. Public/implicit flows and SPA/native redirects are absent.
+- Created both enterprise applications with sign-in disabled and explicit
+  assignment required; verified operator ownership. A final read-only audit found
+  zero credentials, delegated consent grants, user/app-role assignments or
+  pre-authorised clients. No directory-wide permission or Azure RBAC grant was
+  added, and no real patient data was used.
+- Generated `development-context.json` inside the private profile, outside Git,
+  with owner-only file permissions. It holds the generated identity references
+  for later authorised work, not a client secret or an enabled runtime
+  configuration. Never print its contents or copy populated values into source,
+  documentation, tests or diagnostic logs. The profile itself contains sensitive
+  operator authentication state and must not be committed or shared.
+- A read-only subscription permissions request succeeded. This proves management
+  API access, not deployment, resource availability or service data-plane access.
+
+The callback is reserved, not implemented. Client authentication, admin consent,
+approved assignments, browser sessions, live-token verification and persistent
+audited membership remain open gates. API authentication is still disabled by
+default, membership still denies all access, and no clinical API was introduced.
+No frontend/backend regression suite was rerun for this directory-only change;
+the earlier 94-test Debug/Release results remain historical evidence.

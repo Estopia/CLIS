@@ -57,7 +57,7 @@ disconnected; no synthetic identity may become a runnable login bypass.
 | Capability                              | Current implementation                                         | Future grant boundary                                          |
 | --------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
 | Public bootstrap metadata               | Explicit anonymous access                                      | Non-sensitive only                                             |
-| Delegated API access                    | Exact `clis.access` scope                                      | Approved browser/BFF client and user consent                   |
+| Delegated API access                    | Exact `clis.access` scope                                      | Approved browser/BFF client and admin consent                  |
 | Laboratory read                         | `laboratory.read` plus current server membership; default deny | Explicit organisation/laboratory grant                         |
 | Patient/order/specimen mutation         | No endpoint or policy                                          | Laboratory-specific operational permissions                    |
 | Technical validation                    | No endpoint or policy                                          | Separate technical-review permission                           |
@@ -88,6 +88,29 @@ functionality yet. Real tenant login, approved client/scopes, persistent members
 with disablement/audit, browser sessions, SQL isolation and security review are
 required before business APIs or public hosting. Offline token fixtures prove
 local validation behaviour, not real Entra compatibility or production readiness.
+
+## Development Directory Setup On 19 October 2026
+
+The user separately authorised Azure CLI sign-in and creation of development
+Entra registrations. `CLIS Development API` is single-tenant, requests v2 access
+tokens, exposes only the admin-consent delegated `clis.access` scope and uses an
+`api://<API client ID>` identifier URI. `CLIS Development Web BFF` is a separate
+single-tenant confidential web registration requesting only that scope, with
+`http://localhost:3000/auth/callback` reserved as its sole development callback.
+That route and the BFF/session implementation do not exist yet.
+
+Both enterprise applications are disabled and require explicit assignment. The
+signed-in operator owns both registrations and enterprise applications. Read-back
+checks found no credentials, consent grants, user/app-role assignments, implicit
+flows, public-client fallback, SPA/native redirects or pre-authorised clients.
+No Microsoft Graph permission was added to either CLIS registration.
+
+Real identifiers are held only in owner-readable generated metadata in the
+private Azure CLI profile outside the repository; application defaults remain
+disconnected. Client authentication, admin consent, approved user assignments,
+live token/session validation and audited persistent membership remain necessary
+before enabling sign-in. This permission does not authorise Azure infrastructure
+deployment, broad directory/RBAC grants or clinical data processing.
 
 References: [Microsoft JWT bearer guidance](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0),
 [Entra access tokens](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens),
