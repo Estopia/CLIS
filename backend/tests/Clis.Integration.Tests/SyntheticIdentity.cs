@@ -29,6 +29,31 @@ internal sealed class SyntheticIdentity : IDisposable
             ["azp"] = UserClient.ToString()
         }, mutate, lifetime);
 
+    public Guid WorkloadClient { get; } = Guid.NewGuid();
+
+    public string WorkloadToken(Action<Dictionary<string, object>>? mutate = null) =>
+        Create(new Dictionary<string, object>
+        {
+            ["tid"] = Tenant.ToString(),
+            ["oid"] = Guid.NewGuid().ToString(),
+            ["ver"] = "2.0",
+            ["roles"] = new[] { AccessStoreOptions.RequiredRole },
+            ["azp"] = WorkloadClient.ToString()
+        }, mutate, null);
+
+    public void Configure(IServiceCollection services, bool accessStoreEnabled = true, int permitLimit = 600)
+    {
+        ConfigureAzureAd(services);
+        services.PostConfigure<AccessStoreOptions>(options =>
+        {
+            options.Enabled = accessStoreEnabled;
+            options.WorkloadClientIds = [WorkloadClient.ToString()];
+            options.PermitLimitPerMinute = permitLimit;
+        });
+        ConfigureJwt(services, JwtBearerDefaults.AuthenticationScheme);
+        ConfigureJwt(services, AccessStoreRegistration.WorkloadScheme);
+    }
+
     internal string Create(Dictionary<string, object> claims, Action<Dictionary<string, object>>? mutate, TimeSpan? lifetime)
     {
         mutate?.Invoke(claims);
