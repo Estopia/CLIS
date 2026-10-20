@@ -80,18 +80,25 @@ Application and 195 Integration tests. Startup-rejection tests use a
 `StartupRejection` helper because `WebApplicationFactory` can surface
 `ObjectDisposedException` instead of the validator's failure in about 3% of
 starts (11 of 358 measured). SQL-backed suites for the sign-in transaction
-lifecycle, session store, migration and expired-row cleanup run only with
+lifecycle, session store, membership grants, migrations and expired-row cleanup run only with
 `CLIS_SQL_TESTS=required` and `CLIS_TEST_SQL_CONNECTION` set. They are reported as
 skipped (never passed) when off and fail when required but unconfigured. With
-the variables unset the default run passes 12 Domain, 9 Application and 231
-Integration tests with 26 skipped. With them set against a dedicated Azure SQL
-Database test server the whole Integration project passed 257 of 257. The
+the variables unset the default run passes 12 Domain, 9 Application and 245
+Integration tests with 42 skipped. With them set against a dedicated Azure SQL
+Database test server the whole Integration project passed 287 of 287, none skipped.
+The
 concurrency tests cover simultaneous claims, completion against cancellation in
 both orders, expiry during redemption and previous-session rotation.
 Mutation checks (removing the `Pending` condition of the claim, then the
 `Claimed` condition of completion) turned the claim-once and
-completion-versus-cancellation tests red. SQL suites for **membership** do not
-exist yet (Task 8, gated).
+completion-versus-cancellation tests red. Two membership mutations were also
+detected: dropping the revocation condition turned the revoked-grant test red,
+and ignoring the retention period turned three retention tests red. The
+retention tests cover 23 months (kept), 25 months (erased with all events), the
+exact boundary and an active grant with old events (kept). Role tests prove the
+application role cannot update or delete events and the cleanup role cannot
+insert. Azure SQL reports a missing `ALTER` right as error 1088, not 229, so that
+one check accepts either.
 
 SQL-provider tests run only against a real SQL Server family database. Do not substitute an EF in-memory provider and claim SQL semantics, transactions or constraints are covered. Testcontainers or a macOS database workaround is not a bootstrap requirement.
 

@@ -182,8 +182,8 @@ not deployment validation. The original PRD remains unchanged.
 
 Plan Tasks 1-6 and a hardening pass were implemented locally, followed by Task 7
 (SQL store and migration) and Task 9 (expired-row cleanup) after a dedicated
-Azure SQL Database test server was provisioned. Task 8 (membership) was not
-implemented (Gate B: retention schedule). The table below is the verification of
+Azure SQL Database test server was provisioned. Task 8 (membership) was added
+on 20 October 2026 after the retention decision (see the last section). The table below is the verification of
 Tasks 1-6 from the committed tree at that time; Tasks 7 and 9 are recorded in the
 next section. Final verification used Node
 24.20.0 with telemetry opt-outs, from the committed tree:
@@ -254,3 +254,28 @@ above, which was one run, not repeated three times.
 Not verified: a classic SQL Server (the test server is Azure SQL Database),
 assignment of the roles to a deployed identity, any live sign-in, and the
 container apps.
+
+## SQL Membership Store On 20 October 2026
+
+Task 8 followed the retention decision recorded in
+[ADR-0007](../architecture/decisions/ADR-0007-identity-and-tenancy.md), which is
+provisional and needs data protection officer or legal confirmation before any
+real identity is processed. Verified from the working tree before the commit,
+against the synthetic-only Azure SQL Database test server.
+
+| Check                                                 | Result                                       |
+| ----------------------------------------------------- | -------------------------------------------- |
+| Default run, SQL variables unset                      | 12 + 9 + 245 passed, 42 skipped, none failed |
+| Full Integration project, SQL variables set           | 287 of 287, none skipped                     |
+| New membership, cleanup and migration classes         | 50 of 50 on a second consecutive run         |
+| Mutation: revocation condition removed                | revoked-grant test red (1 of 12)             |
+| Mutation: retention period ignored in the cutoff      | three retention tests red                    |
+| Locked restore, whitespace format, `git diff --check` | clean                                        |
+| Test server after each run                            | held only `master`                           |
+
+The first full SQL run failed one test: the role test expected SQL error 229 for
+`ALTER TABLE` without the right, but Azure SQL answered 1088. The permission
+matrix itself was correct, so the test now accepts either number for that one
+statement and keeps 229 for all data changes. Not verified: a classic SQL Server,
+assignment of the roles to a deployed identity, a production key wrapper and any
+live sign-in.

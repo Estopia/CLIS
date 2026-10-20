@@ -239,11 +239,21 @@ server (Entra-only, `germanywestcentral`), not the x64 SQL Server host the plan
 assumed. Azure SQL Database may differ from other SQL Server editions in
 isolation and feature support, so a classic SQL Server run remains unverified.
 
-**Not implemented, gated:** plan Task 8 (membership grants and append-only
-events) needs an approved purpose, legal basis and retention schedule (Gate B).
-The runnable membership provider therefore still denies all access, and there is
-still no production `IKeyWrapper`, so an enabled access store fails startup by
-design.
+**Task 8 implemented on 20 October 2026, after the retention decision below:**
+`access.MembershipGrant` holds current state (a filtered unique index allows one
+active grant per subject, laboratory and permission) and `access.MembershipGrantEvent`
+is append-only. `MembershipGrantService` writes a grant change and its event in
+one transaction. `SqlMembershipPermissionStore` allows a request only for an exact,
+active, unexpired grant, and a store outage denies it. The application role can
+select, insert and update grants but only select and insert events; the cleanup
+role can select and delete. The cleanup erases an ended grant with all its events
+after the configured period (default 24 months, 12 to 36 enforced). The SQL
+membership store is registered only in the API when persistence and the access
+store are both enabled; the runnable default still denies all access. The
+schedule is provisional (see below) and still needs data protection officer or
+legal confirmation before any real identity is granted. There is still no
+production `IKeyWrapper`, so an enabled access store fails startup by design, and
+no operator front-end for grants exists.
 
 Not covered by any approval yet: private workload credentials, the API app role,
 consent and assignment in Entra, the key-management provider, local HTTPS and the
