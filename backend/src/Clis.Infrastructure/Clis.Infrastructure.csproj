@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../Clis.Application/Clis.Application.csproj" />
     <ProjectReference Include="../Clis.Domain/Clis.Domain.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
   </ItemGroup>

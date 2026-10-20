@@ -232,7 +232,8 @@ public sealed class BootstrapEndpointTests
     }
 }
 
-internal sealed class BootstrapFactory(string environment) : WebApplicationFactory<Program>
+internal sealed class BootstrapFactory(string environment, IReadOnlyDictionary<string, string?>? overrides = null)
+    : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -256,8 +257,9 @@ internal sealed class BootstrapFactory(string environment) : WebApplicationFacto
                 ["AzureAd:ClientId"] = "",
                 ["AzureAd:Audience"] = "",
                 ["Logging:LogLevel:Default"] = "None",
-                ["Messaging:Enabled"] = "false"
-            }));
+                ["Messaging:Enabled"] = "false",
+                ["AccessStore:Enabled"] = "false"
+            }).AddInMemoryCollection(overrides ?? new Dictionary<string, string?>()));
         return base.CreateHost(builder);
     }
 }

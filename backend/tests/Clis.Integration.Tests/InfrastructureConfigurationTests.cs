@@ -31,7 +31,7 @@ public sealed class InfrastructureConfigurationTests
     }
 
     [Fact]
-    public void Prepared_context_has_an_empty_model_and_never_opens_a_connection()
+    public void Prepared_context_models_only_the_access_store_and_never_opens_a_connection()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -44,7 +44,9 @@ public sealed class InfrastructureConfigurationTests
         var context = scope.ServiceProvider.GetRequiredService<ClisDbContext>();
 
         Assert.Equal("Microsoft.EntityFrameworkCore.SqlServer", context.Database.ProviderName);
-        Assert.Empty(context.Model.GetEntityTypes());
+        Assert.Equal(
+            ["Clis.Infrastructure.Persistence.Access.SessionRecordRow", "Clis.Infrastructure.Persistence.Access.SignInTransactionRow"],
+            context.Model.GetEntityTypes().Select(entity => entity.Name).Order().ToArray());
         Assert.Equal(ConnectionState.Closed, context.Database.GetDbConnection().State);
     }
 
