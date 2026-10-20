@@ -65,14 +65,14 @@ public sealed class AccessCleanupService(IServiceScopeFactory scopes, TimeProvid
                         logger.LogInformation("Access cleanup removed {Count} expired rows.", removed);
                     }
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException)
+                catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     logger.LogWarning("Access cleanup failed with {ExceptionType}.", exception.GetType().Name);
                 }
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
         }
     }

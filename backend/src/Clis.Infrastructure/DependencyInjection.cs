@@ -13,6 +13,10 @@ namespace Clis.Infrastructure;
 
 public static class DependencyInjection
 {
+    /// <summary>
+    /// Registers configuration and, when enabled, the database context. Shared by the API and the Worker, so it never
+    /// registers anything that can decrypt session secrets: see <see cref="AddClisAccessSessionStore"/>.
+    /// </summary>
     public static IServiceCollection AddClisInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         var persistenceSection = configuration.GetSection(PersistenceOptions.SectionName);
@@ -34,27 +38,44 @@ public static class DependencyInjection
                 throw new InvalidOperationException("Enabled persistence requires ConnectionStrings:Clis.");
             }
 
-            if (new SqlConnectionStringBuilder(connectionString).Encrypt == SqlConnectionEncryptOption.Optional)
+            var connection = new SqlConnectionStringBuilder(connectionString);
+            if (connection.Encrypt == SqlConnectionEncryptOption.Optional)
             {
                 throw new InvalidOperationException("Enabled persistence requires an encrypted SQL connection.");
             }
 
-            services.AddDbContext<ClisDbContext>(options => options.UseSqlServer(connectionString));
-            if (accessStoreEnabled)
+            if (accessStoreEnabled && connection.TrustServerCertificate)
             {
-                services.TryAddSingleton(TimeProvider.System);
-                services.AddOptions<AccessStoreStartupCheck>()
-                    .Validate<IServiceProviderIsService>(
-                        (_, check) => check.IsService(typeof(IKeyWrapper)),
-                        "Enabled access store requires a registered key wrapper.")
-                    .ValidateOnStart();
-                services.AddScoped<ISecretProtector>(provider => new EnvelopeSecretProtector(provider.GetRequiredService<IKeyWrapper>()));
-                services.RemoveAll<IAccessSessionStore>();
-                services.AddScoped<IAccessSessionStore, SqlAccessSessionStore>();
+                throw new InvalidOperationException("Enabled access store requires server certificate validation.");
             }
+
+            services.AddDbContext<ClisDbContext>(options => options.UseSqlServer(connectionString));
         }
 
         services.TryAddScoped<IAccessSessionStore, UnavailableAccessSessionStore>();
+        return services;
+    }
+
+    /// <summary>
+    /// API host only: replaces the unavailable store with the SQL store and requires an <see cref="IKeyWrapper"/>.
+    /// The Worker must not call this, because the key wrapper is the capability to unwrap session secrets.
+    /// </summary>
+    public static IServiceCollection AddClisAccessSessionStore(this IServiceCollection services, IConfiguration configuration)
+    {
+        if (!configuration.GetValue<bool>("AccessStore:Enabled"))
+        {
+            return services;
+        }
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddOptions<AccessStoreStartupCheck>()
+            .Validate<IServiceProviderIsService>(
+                (_, check) => check.IsService(typeof(IKeyWrapper)),
+                "Enabled access store requires a registered key wrapper.")
+            .ValidateOnStart();
+        services.AddScoped<ISecretProtector>(provider => new EnvelopeSecretProtector(provider.GetRequiredService<IKeyWrapper>()));
+        services.RemoveAll<IAccessSessionStore>();
+        services.AddScoped<IAccessSessionStore, SqlAccessSessionStore>();
         return services;
     }
 

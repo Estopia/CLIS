@@ -62,6 +62,43 @@ public sealed class AccessStorePersistenceConfigurationTests
         Assert.Equal("Enabled persistence requires an encrypted SQL connection.", exception.Message);
     }
 
+    [Theory]
+    [InlineData("Server=design-time.invalid;Database=design-time;Encrypt=True;TrustServerCertificate=True")]
+    [InlineData("Server=design-time.invalid;Database=design-time;Encrypt=Strict;TrustServerCertificate=true")]
+    public void Enabled_access_store_rejects_a_connection_that_trusts_any_server_certificate(string connection)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(Enabled(connection)).Build();
+
+        var exception = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddClisInfrastructure(configuration));
+
+        Assert.Equal("Enabled access store requires server certificate validation.", exception.Message);
+    }
+
+    [Fact]
+    public void Persistence_alone_does_not_impose_the_access_store_certificate_rule()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Persistence:Enabled"] = "true",
+            ["ConnectionStrings:Clis"] = "Server=design-time.invalid;Database=design-time;Encrypt=True;TrustServerCertificate=True"
+        }).Build();
+
+        new ServiceCollection().AddClisInfrastructure(configuration);
+    }
+
+    [Fact]
+    public void Infrastructure_alone_never_registers_secret_protection_or_the_SQL_store_even_when_the_access_store_is_enabled()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(Enabled()).Build();
+        var services = new ServiceCollection().AddClisInfrastructure(configuration);
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<UnavailableAccessSessionStore>(scope.ServiceProvider.GetRequiredService<IAccessSessionStore>());
+        Assert.Null(scope.ServiceProvider.GetService<ISecretProtector>());
+        Assert.DoesNotContain(services, descriptor => descriptor.ImplementationType == typeof(SqlAccessSessionStore));
+    }
+
     [Fact]
     public void Enabled_access_store_without_persistence_is_rejected_instead_of_falling_back()
     {

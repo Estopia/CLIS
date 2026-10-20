@@ -43,6 +43,29 @@ public sealed class AccessCleanupServiceTests
     }
 
     [Fact]
+    public async Task An_operation_cancellation_that_is_not_a_shutdown_is_logged_and_the_next_interval_runs_again()
+    {
+        var operation = new ScriptedOperation(
+            (_, _) => throw new OperationCanceledException(),
+            (_, _) => Task.FromResult(1),
+            (_, _) => Task.FromResult(0));
+        var (service, timer, logger) = Create(operation);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await service.StartAsync(timeout.Token);
+        await operation.WaitForCallsAsync(1, timeout.Token);
+        await logger.WaitForAsync("Access cleanup failed", timeout.Token);
+        Assert.False(service.ExecuteTask!.IsCompleted, "The service must keep running when stoppingToken was not cancelled.");
+
+        timer.Tick();
+        await operation.WaitForCallsAsync(3, timeout.Token);
+        await service.StopAsync(timeout.Token);
+
+        Assert.Contains(logger.Entries, entry => entry.Message == "Access cleanup failed with OperationCanceledException.");
+        Assert.True(service.ExecuteTask.IsCompletedSuccessfully);
+    }
+
+    [Fact]
     public async Task An_iteration_repeats_until_a_batch_removes_nothing_and_logs_only_the_count()
     {
         var operation = new ScriptedOperation((_, _) => Task.FromResult(500), (_, _) => Task.FromResult(2), (_, _) => Task.FromResult(0));

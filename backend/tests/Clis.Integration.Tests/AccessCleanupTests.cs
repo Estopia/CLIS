@@ -33,7 +33,9 @@ public sealed class AccessCleanupTests(SqlDatabaseFixture fixture) : IClassFixtu
                 seed.SignInTransactions.Add(Transaction($"a{i}", expires: now.AddMinutes(-5), retention: now.AddMinutes(-5)));
             }
 
-            seed.SignInTransactions.Add(Transaction("b0", expires: now.AddMinutes(-9), retention: now));
+            seed.SignInTransactions.Add(Transaction("b0", expires: now.AddMinutes(-9), retention: now - AccessCleanup.TransactionRetentionGrace));
+            survivors.Add(Add(seed, Transaction("b1", expires: now.AddMinutes(-9), retention: now)));
+            survivors.Add(Add(seed, Transaction("b2", expires: now.AddMinutes(-9), retention: now - AccessCleanup.TransactionRetentionGrace + TimeSpan.FromSeconds(1))));
             survivors.Add(Add(seed, Transaction("c0", expires: now.AddMinutes(5), retention: now.AddMinutes(5))));
             survivors.Add(Add(seed, Transaction("c1", expires: now.AddMinutes(-1), retention: now.AddMinutes(30))));
 

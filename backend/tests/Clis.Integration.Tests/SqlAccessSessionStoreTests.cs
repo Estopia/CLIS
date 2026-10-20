@@ -404,7 +404,147 @@ public sealed class SqlAccessSessionStoreTests(SqlDatabaseFixture fixture) : ICl
     }
 
     [SqlServerFact]
-    public async Task The_migration_creates_the_access_schema_and_a_least_privilege_role()
+    public async Task A_session_row_whose_subject_columns_were_swapped_is_never_returned()
+    {
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var store = Store(time);
+        var (transaction, session) = (NewDigest(), NewDigest());
+        await store.CreateTransactionAsync(new NewSignInTransaction(transaction, "s", "n", "v"), default);
+        await store.ClaimTransactionAsync(transaction, default);
+        await store.CompleteSignInAsync(Completion(time, transaction, session), default);
+        Assert.Equal(Subject, (await store.GetSessionAsync(session, default))!.Subject);
+
+        await Database.ExecuteAsync($"UPDATE access.SessionRecord SET TenantId = ObjectId, ObjectId = TenantId WHERE Digest = '{session}';");
+
+        await Assert.ThrowsAsync<AccessStoreUnavailableException>(() => store.GetSessionAsync(session, default));
+    }
+
+    [SqlServerFact]
+    public async Task A_failed_create_that_is_not_a_duplicate_key_is_unavailable_even_when_the_digest_exists()
+    {
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var digest = NewDigest();
+        Assert.True(await Store(time).CreateTransactionAsync(new NewSignInTransaction(digest, "first", "n", "v"), default));
+
+        // An oversized key version fails the insert with a truncation error, not a key violation.
+        await Assert.ThrowsAsync<AccessStoreUnavailableException>(() =>
+            Store(time, new OversizedKeyVersionWrapper()).CreateTransactionAsync(new NewSignInTransaction(digest, "second", "n", "v"), default));
+
+        Assert.Equal("first", (await Store(time).ClaimTransactionAsync(digest, default))!.State);
+    }
+
+    [SqlServerFact]
+    public async Task A_duplicate_create_leaves_no_digest_in_the_logs_of_either_host_configuration()
+    {
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        foreach (var project in new[] { "Clis.Api", "Clis.Worker" })
+        {
+            var digest = NewDigest();
+            Assert.True(await Store(time).CreateTransactionAsync(new NewSignInTransaction(digest, "first", "n", "v"), default));
+
+            using var logs = new CapturedLogs();
+            using var factory = HostLogging.CreateFactory(project, logs);
+            await using var context = Database.CreateContext(factory);
+            var store = new SqlAccessSessionStore(context, new EnvelopeSecretProtector(Wrapper), time, factory.CreateLogger<SqlAccessSessionStore>());
+
+            Assert.False(await store.CreateTransactionAsync(new NewSignInTransaction(digest, "second", "n", "v"), default));
+
+            Assert.DoesNotContain(digest, logs.Text);
+        }
+    }
+
+    [SqlServerFact]
+    public async Task Simultaneous_completions_of_one_claimed_transaction_create_exactly_one_session_and_revoke_the_previous_one_once()
+    {
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        for (var round = 0; round < 10; round++)
+        {
+            var (previousTransaction, previous) = (NewDigest(), NewDigest());
+            var store = Store(time);
+            await store.CreateTransactionAsync(new NewSignInTransaction(previousTransaction, "s", "n", "v"), default);
+            await store.ClaimTransactionAsync(previousTransaction, default);
+            await store.CompleteSignInAsync(Completion(time, previousTransaction, previous), default);
+
+            var (transaction, first, second) = (NewDigest(), NewDigest(), NewDigest());
+            await store.CreateTransactionAsync(new NewSignInTransaction(transaction, "s", "n", "v"), default);
+            await store.ClaimTransactionAsync(transaction, default);
+            var (one, two) = (Store(time), Store(time));
+
+            var results = await Simultaneously(
+                () => one.CompleteSignInAsync(Completion(time, transaction, first) with { PreviousSessionDigest = previous }, default),
+                () => two.CompleteSignInAsync(Completion(time, transaction, second) with { PreviousSessionDigest = previous }, default));
+
+            Assert.Single(results, result => result);
+            var winner = results[0] ? first : second;
+            var loser = results[0] ? second : first;
+            Assert.Equal(1, await Database.ScalarAsync<int>($"SELECT COUNT(*) FROM access.SessionRecord WHERE Digest IN ('{first}', '{second}')"));
+            Assert.Equal(winner, await Database.ScalarAsync<string>($"SELECT SessionDigest FROM access.SignInTransaction WHERE Digest = '{transaction}'"));
+            Assert.NotNull(await store.GetSessionAsync(winner, default));
+            Assert.Null(await store.GetSessionAsync(loser, default));
+            Assert.Null(await store.GetSessionAsync(previous, default));
+            Assert.Equal(1, await Database.ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM access.SessionRecord WHERE Digest = '{previous}' AND RevokedAtUtc IS NOT NULL AND Ciphertext IS NULL"));
+        }
+    }
+
+    [SqlServerFact]
+    public async Task Simultaneous_claim_and_cancellation_end_cancelled_with_no_usable_secrets()
+    {
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        for (var round = 0; round < 20; round++)
+        {
+            var transaction = NewDigest();
+            await Store(time).CreateTransactionAsync(new NewSignInTransaction(transaction, "state", "nonce", "verifier"), default);
+            var (claimer, canceller) = (Store(time), Store(time));
+
+            var claim = (await Simultaneously<object?>(
+                async () => (object?)await claimer.ClaimTransactionAsync(transaction, default),
+                async () =>
+                {
+                    await canceller.CancelSignInAsync(transaction, default);
+                    return null;
+                }))[0];
+
+            // Either the claim won and read its secrets before the cancellation, or the cancellation won and the claim saw nothing.
+            if (claim is ClaimedSignInTransaction winner)
+            {
+                Assert.Equal("state", winner.State);
+            }
+
+            Assert.Equal(3, await Database.ScalarAsync<byte>($"SELECT Status FROM access.SignInTransaction WHERE Digest = '{transaction}'"));
+            Assert.Equal(0, await Database.ScalarAsync<int>($"""
+                SELECT COUNT(*) FROM access.SignInTransaction WHERE Digest = '{transaction}'
+                AND (Ciphertext IS NOT NULL OR Nonce IS NOT NULL OR Tag IS NOT NULL OR WrappedKey IS NOT NULL OR KeyVersion IS NOT NULL)
+                """));
+            Assert.Null(await Store(time).ClaimTransactionAsync(transaction, default));
+            Assert.False(await Store(time).CompleteSignInAsync(Completion(time, transaction, NewDigest()), default));
+        }
+    }
+
+    [SqlServerFact]
+    public async Task Cancelling_a_pending_transaction_removes_every_secret_column()
+    {
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var store = Store(time);
+        var transaction = NewDigest();
+        await store.CreateTransactionAsync(new NewSignInTransaction(transaction, "state", "nonce", "verifier"), default);
+        Assert.Equal(1, await Database.ScalarAsync<int>($"""
+            SELECT COUNT(*) FROM access.SignInTransaction WHERE Digest = '{transaction}'
+            AND Ciphertext IS NOT NULL AND Nonce IS NOT NULL AND Tag IS NOT NULL AND WrappedKey IS NOT NULL AND KeyVersion IS NOT NULL
+            """));
+
+        await store.CancelSignInAsync(transaction, default);
+
+        Assert.Equal(3, await Database.ScalarAsync<byte>($"SELECT Status FROM access.SignInTransaction WHERE Digest = '{transaction}'"));
+        Assert.Equal(1, await Database.ScalarAsync<int>($"""
+            SELECT COUNT(*) FROM access.SignInTransaction WHERE Digest = '{transaction}'
+            AND Ciphertext IS NULL AND Nonce IS NULL AND Tag IS NULL AND WrappedKey IS NULL AND KeyVersion IS NULL
+            """));
+        Assert.Null(await store.ClaimTransactionAsync(transaction, default));
+    }
+
+    [SqlServerFact]
+    public async Task The_migration_creates_the_access_schema_and_two_least_privilege_roles()
     {
         await using (var context = Database.CreateContext())
         {
@@ -415,32 +555,85 @@ public sealed class SqlAccessSessionStoreTests(SqlDatabaseFixture fixture) : ICl
             SELECT COUNT(*) FROM sys.tables AS t JOIN sys.schemas AS s ON s.schema_id = t.schema_id
             WHERE s.name = 'access' AND t.name IN ('SignInTransaction', 'SessionRecord')
             """));
-        Assert.Equal(1, await Database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.database_principals WHERE name = 'clis_access_app' AND type = 'R'"));
+        Assert.Equal(2, await Database.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM sys.database_principals WHERE name IN ('clis_access_app', 'clis_access_cleanup') AND type = 'R'"));
 
-        await Database.ExecuteAsync("IF DATABASE_PRINCIPAL_ID('clis_role_probe') IS NULL CREATE USER [clis_role_probe] WITHOUT LOGIN;");
+        const string app = "clis_probe_app";
+        const string cleanup = "clis_probe_cleanup";
+        foreach (var (user, role) in new[] { (app, "clis_access_app"), (cleanup, "clis_access_cleanup") })
+        {
+            await Database.ExecuteAsync($"IF DATABASE_PRINCIPAL_ID('{user}') IS NULL CREATE USER [{user}] WITHOUT LOGIN;");
+            await Database.ExecuteAsync($"ALTER ROLE [{role}] ADD MEMBER [{user}];");
+        }
+
         try
         {
-            await Database.ExecuteAsync("ALTER ROLE [clis_access_app] ADD MEMBER [clis_role_probe];");
-            var grants = await Database.ScalarAsync<string>("""
-                EXECUTE AS USER = 'clis_role_probe';
-                SELECT CONCAT(
-                    HAS_PERMS_BY_NAME('access.SessionRecord', 'OBJECT', 'SELECT'),
-                    HAS_PERMS_BY_NAME('access.SessionRecord', 'OBJECT', 'INSERT'),
-                    HAS_PERMS_BY_NAME('access.SessionRecord', 'OBJECT', 'UPDATE'),
-                    HAS_PERMS_BY_NAME('access.SignInTransaction', 'OBJECT', 'DELETE'),
-                    '|',
-                    HAS_PERMS_BY_NAME('access.SessionRecord', 'OBJECT', 'ALTER'),
-                    HAS_PERMS_BY_NAME('dbo.__EFMigrationsHistory', 'OBJECT', 'SELECT'),
-                    HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'CREATE TABLE'));
-                REVERT;
-                """);
-            Assert.Equal("1111|000", grants);
+            // Per table: SELECT, INSERT, UPDATE, DELETE; then ALTER on both tables, history SELECT and DELETE, CREATE TABLE.
+            Assert.Equal("1110-1110|00000", await Permissions(app));
+            Assert.Equal("1001-1001|00000", await Permissions(cleanup));
+
+            await AsUserAsync(app, "SELECT COUNT(*) FROM access.SignInTransaction; SELECT COUNT(*) FROM access.SessionRecord;");
+            foreach (var denied in new[]
+            {
+                "DELETE FROM access.SessionRecord WHERE 1 = 0;",
+                "DELETE FROM access.SignInTransaction WHERE 1 = 0;",
+                "ALTER TABLE access.SessionRecord ADD Extra int NULL;",
+                "CREATE TABLE access.Extra (Id int NULL);",
+                "SELECT COUNT(*) FROM dbo.__EFMigrationsHistory;"
+            })
+            {
+                await Assert.ThrowsAsync<SqlException>(() => AsUserAsync(app, denied));
+            }
+
+            await AsUserAsync(cleanup, "DELETE FROM access.SessionRecord WHERE 1 = 0; DELETE FROM access.SignInTransaction WHERE 1 = 0;");
+            foreach (var denied in new[]
+            {
+                "INSERT access.SessionRecord (Digest, CreatedAtUtc, ExpiresAtUtc) VALUES ('x', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET());",
+                "UPDATE access.SignInTransaction SET Status = 3 WHERE 1 = 0;",
+                "ALTER TABLE access.SessionRecord ADD Extra int NULL;",
+                "SELECT COUNT(*) FROM dbo.__EFMigrationsHistory;",
+                "DELETE FROM dbo.__EFMigrationsHistory WHERE 1 = 0;"
+            })
+            {
+                await Assert.ThrowsAsync<SqlException>(() => AsUserAsync(cleanup, denied));
+            }
         }
         finally
         {
-            await Database.ExecuteAsync("IF DATABASE_PRINCIPAL_ID('clis_role_probe') IS NOT NULL DROP USER [clis_role_probe];");
+            foreach (var user in new[] { app, cleanup })
+            {
+                await Database.ExecuteAsync($"IF DATABASE_PRINCIPAL_ID('{user}') IS NOT NULL DROP USER [{user}];");
+            }
         }
     }
+
+    private Task<string?> Permissions(string user) => Database.ScalarAsync<string>($"""
+        EXECUTE AS USER = '{user}';
+        SELECT CONCAT(
+            HAS_PERMS_BY_NAME('access.SignInTransaction', 'OBJECT', 'SELECT'), HAS_PERMS_BY_NAME('access.SignInTransaction', 'OBJECT', 'INSERT'),
+            HAS_PERMS_BY_NAME('access.SignInTransaction', 'OBJECT', 'UPDATE'), HAS_PERMS_BY_NAME('access.SignInTransaction', 'OBJECT', 'DELETE'),
+            '-',
+            HAS_PERMS_BY_NAME('access.SessionRecord', 'OBJECT', 'SELECT'), HAS_PERMS_BY_NAME('access.SessionRecord', 'OBJECT', 'INSERT'),
+            HAS_PERMS_BY_NAME('access.SessionRecord', 'OBJECT', 'UPDATE'), HAS_PERMS_BY_NAME('access.SessionRecord', 'OBJECT', 'DELETE'),
+            '|',
+            HAS_PERMS_BY_NAME('access.SignInTransaction', 'OBJECT', 'ALTER'), HAS_PERMS_BY_NAME('access.SessionRecord', 'OBJECT', 'ALTER'),
+            HAS_PERMS_BY_NAME('dbo.__EFMigrationsHistory', 'OBJECT', 'SELECT'), HAS_PERMS_BY_NAME('dbo.__EFMigrationsHistory', 'OBJECT', 'DELETE'),
+            HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'CREATE TABLE'));
+        REVERT;
+        """);
+
+    /// <summary>Runs a statement as a contained user and always reverts, so a denial cannot leave an impersonated pooled connection behind.</summary>
+    private Task AsUserAsync(string user, string sql) => Database.ExecuteAsync($"""
+        EXECUTE AS USER = '{user}';
+        BEGIN TRY
+            {sql}
+            REVERT;
+        END TRY
+        BEGIN CATCH
+            REVERT;
+            THROW;
+        END CATCH
+        """);
 
     private static readonly AccessSubject Subject = new(Guid.NewGuid(), Guid.NewGuid());
 
@@ -476,6 +669,14 @@ public sealed class SqlAccessSessionStoreTests(SqlDatabaseFixture fixture) : ICl
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             Messages.Add(formatter(state, exception) + exception?.Message);
+    }
+
+    private sealed class OversizedKeyVersionWrapper : IKeyWrapper
+    {
+        public Task<WrappedKey> WrapAsync(byte[] dataKey, CancellationToken cancellationToken) =>
+            Task.FromResult(new WrappedKey(new byte[44], new string('k', 200)));
+
+        public Task<byte[]> UnwrapAsync(WrappedKey key, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class FailingKeyWrapper : IKeyWrapper

@@ -1,6 +1,7 @@
 using Clis.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Clis.Integration.Tests;
 
@@ -63,8 +64,12 @@ public sealed class SqlTestDatabase : IAsyncDisposable
         }
     }
 
-    public ClisDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<ClisDbContext>().UseSqlServer(connectionString).Options);
+    public ClisDbContext CreateContext(ILoggerFactory? loggerFactory = null)
+    {
+        var options = new DbContextOptionsBuilder<ClisDbContext>().UseSqlServer(connectionString);
+        if (loggerFactory is not null) options.UseLoggerFactory(loggerFactory);
+        return new ClisDbContext(options.Options);
+    }
 
     public async Task<T?> ScalarAsync<T>(string sql)
     {

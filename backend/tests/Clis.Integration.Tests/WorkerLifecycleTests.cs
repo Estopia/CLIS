@@ -1,5 +1,9 @@
 using System.Collections.Concurrent;
+using Clis.Application.Access;
+using Clis.Infrastructure.Access;
+using Clis.Infrastructure.Persistence;
 using Clis.Worker;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -39,6 +43,45 @@ public sealed class WorkerLifecycleTests
         Assert.Single(host.Services.GetServices<IHostedService>());
         await host.StartAsync(timeout.Token);
         await host.StopAsync(timeout.Token);
+    }
+
+    [Fact]
+    public async Task The_real_worker_composition_runs_cleanup_without_a_key_wrapper_when_persistence_and_the_access_store_are_enabled()
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Persistence:Enabled"] = "true",
+            ["ConnectionStrings:Clis"] = "Server=design-time.invalid;Database=design-time;Authentication=Active Directory Default;Encrypt=True",
+            ["AccessStore:Enabled"] = "true"
+        });
+        WorkerHost.Configure(builder);
+        var operation = new SignallingOperation();
+        builder.Services.AddScoped<IAccessCleanupOperation>(_ => operation);
+        using var host = builder.Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await host.StartAsync(timeout.Token);
+        await operation.Called.Task.WaitAsync(timeout.Token);
+        await host.StopAsync(timeout.Token);
+
+        Assert.Single(host.Services.GetServices<IHostedService>().OfType<AccessCleanupService>());
+        Assert.Null(host.Services.GetService<IKeyWrapper>());
+        using var scope = host.Services.CreateScope();
+        Assert.Null(scope.ServiceProvider.GetService<ISecretProtector>());
+        Assert.IsType<UnavailableAccessSessionStore>(scope.ServiceProvider.GetRequiredService<IAccessSessionStore>());
+        Assert.NotNull(scope.ServiceProvider.GetService<ClisDbContext>());
+    }
+
+    private sealed class SignallingOperation : IAccessCleanupOperation
+    {
+        public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<int> RunAsync(DateTimeOffset now, int batchSize, CancellationToken cancellationToken)
+        {
+            Called.TrySetResult();
+            return Task.FromResult(0);
+        }
     }
 
     private sealed class LifecycleLogger : ILogger<WorkerService>

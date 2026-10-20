@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Clis.Application.Access;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -9,11 +10,15 @@ namespace Clis.Infrastructure.Persistence.Access;
 public sealed class SqlAccessSessionStore(
     ClisDbContext db, ISecretProtector protector, TimeProvider time, ILogger<SqlAccessSessionStore> logger) : IAccessSessionStore
 {
+    private const int DuplicateKeyConstraint = 2627;
+    private const int DuplicateKeyUniqueIndex = 2601;
+
     private sealed record TransactionSecrets(string State, string Nonce, string CodeVerifier);
 
     private static string TransactionPurpose(string digest) => $"access.transaction|{digest}|v1";
 
-    private static string SessionPurpose(string digest) => $"access.session|{digest}|v1";
+    // The subject is bound in, so a row whose tenant or object columns were altered cannot be decrypted.
+    private static string SessionPurpose(string digest, Guid tenantId, Guid objectId) => $"access.session|{digest}|{tenantId:D}|{objectId:D}|v1";
 
     public Task<bool> CreateTransactionAsync(NewSignInTransaction transaction, CancellationToken cancellationToken) =>
         Guard("create", async () =>
@@ -39,15 +44,10 @@ public sealed class SqlAccessSessionStore(
                 await db.SaveChangesAsync(cancellationToken);
                 return true;
             }
-            catch (DbUpdateException)
+            catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: DuplicateKeyConstraint or DuplicateKeyUniqueIndex })
             {
-                // A repeated create for the same digest is a conflict, not an outage.
-                if (await db.SignInTransactions.AsNoTracking().AnyAsync(row => row.Digest == transaction.Digest, cancellationToken))
-                {
-                    return false;
-                }
-
-                throw;
+                // A repeated create for the same digest is a conflict, not an outage; any other failure is not.
+                return false;
             }
         });
 
@@ -80,7 +80,8 @@ public sealed class SqlAccessSessionStore(
     public Task<bool> CompleteSignInAsync(SignInCompletion completion, CancellationToken cancellationToken) =>
         Guard("complete", async () =>
         {
-            var secret = await protector.ProtectAsync(Encoding.UTF8.GetBytes(completion.AccessToken), SessionPurpose(completion.SessionDigest), cancellationToken);
+            var secret = await protector.ProtectAsync(Encoding.UTF8.GetBytes(completion.AccessToken),
+                SessionPurpose(completion.SessionDigest, completion.Subject.TenantId, completion.Subject.ObjectId), cancellationToken);
             var now = time.GetUtcNow();
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
@@ -167,7 +168,7 @@ public sealed class SqlAccessSessionStore(
 
             var plaintext = await protector.UnprotectAsync(
                 new ProtectedSecret(row.Ciphertext, row.Nonce, row.Tag, new WrappedKey(row.WrappedKey, row.KeyVersion)),
-                SessionPurpose(sessionDigest), cancellationToken);
+                SessionPurpose(sessionDigest, row.TenantId.Value, row.ObjectId.Value), cancellationToken);
             return new StoredSession(new AccessSubject(row.TenantId.Value, row.ObjectId.Value),
                 Encoding.UTF8.GetString(plaintext), row.CreatedAtUtc, row.ExpiresAtUtc);
         });
@@ -191,20 +192,24 @@ public sealed class SqlAccessSessionStore(
                 .SetProperty(row => row.WrappedKey, (byte[]?)null)
                 .SetProperty(row => row.KeyVersion, (string?)null), cancellationToken);
 
+    // Only the operation and exception type are logged: messages can carry connection details or values.
+    private void LogFailure(string operation, Exception exception) =>
+        logger.LogWarning("Access store operation {Operation} failed with {ExceptionType}.", operation, exception.GetType().Name);
+
     private async Task<T> Guard<T>(string operation, Func<Task<T>> action)
     {
         try
         {
             return await action();
         }
-        catch (AccessStoreUnavailableException)
+        catch (AccessStoreUnavailableException exception)
         {
+            LogFailure(operation, exception);
             throw;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            // Only the operation and exception type are logged: messages can carry connection details or values.
-            logger.LogWarning("Access store operation {Operation} failed with {ExceptionType}.", operation, exception.GetType().Name);
+            LogFailure(operation, exception);
             throw new AccessStoreUnavailableException();
         }
         finally
