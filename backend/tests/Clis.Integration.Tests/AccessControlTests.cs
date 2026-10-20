@@ -202,6 +202,24 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
+    public async Task A_membership_store_outage_denies_access_without_a_server_error()
+    {
+        await using var factory = CreateFactory().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IMembershipPermissionStore>();
+            services.AddSingleton<IMembershipPermissionStore, UnavailableStore>();
+        }));
+        using var client = factory.CreateClient();
+        using var request = Request(Resource, Token());
+
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(problem.TryGetProperty("detail", out _));
+    }
+
+    [Fact]
     public async Task Membership_revocation_is_observed_without_waiting_for_token_expiry()
     {
         await using var factory = CreateFactory();
@@ -359,6 +377,13 @@ public sealed class AccessControlTests : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Authentication tests must not perform network requests.");
+    }
+
+    private sealed class UnavailableStore : IMembershipPermissionStore
+    {
+        public Task<bool> HasPermissionAsync(AccessSubject candidate, LaboratoryScope scope,
+            LaboratoryPermission permission, CancellationToken cancellationToken) =>
+            throw new AccessStoreUnavailableException();
     }
 
     private sealed class FailingMembershipStore : IMembershipPermissionStore

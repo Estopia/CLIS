@@ -142,6 +142,34 @@ public sealed class AccessCleanupServiceTests
         var options = provider.GetRequiredService<IOptions<AccessCleanupOptions>>().Value;
         Assert.Equal(60, options.IntervalSeconds);
         Assert.Equal(500, options.BatchSize);
+        Assert.Equal(24, options.MembershipRetentionMonths);
+    }
+
+    [Theory]
+    [InlineData("12")]
+    [InlineData("24")]
+    [InlineData("36")]
+    public void Membership_retention_boundaries_are_accepted(string months)
+    {
+        using var provider = Register(Enabled(retention: months)).BuildServiceProvider();
+
+        Assert.Equal(int.Parse(months), provider.GetRequiredService<IOptions<AccessCleanupOptions>>().Value.MembershipRetentionMonths);
+    }
+
+    [Theory]
+    [InlineData("11")]
+    [InlineData("37")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    public async Task Membership_retention_outside_twelve_to_thirty_six_months_fails_host_startup(string months)
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        builder.Configuration.AddInMemoryCollection(Enabled(retention: months));
+        builder.Services.AddAccessCleanup(builder.Configuration);
+        using var host = builder.Build();
+
+        var failure = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+        Assert.Contains("MembershipRetentionMonths", failure.Message);
     }
 
     [Theory]
@@ -185,12 +213,13 @@ public sealed class AccessCleanupServiceTests
         await host.StopAsync();
     }
 
-    private static Dictionary<string, string?> Enabled(string interval = "60", string batch = "500") => new()
+    private static Dictionary<string, string?> Enabled(string interval = "60", string batch = "500", string retention = "24") => new()
     {
         ["Persistence:Enabled"] = "true",
         ["AccessStore:Enabled"] = "true",
         ["AccessCleanup:IntervalSeconds"] = interval,
-        ["AccessCleanup:BatchSize"] = batch
+        ["AccessCleanup:BatchSize"] = batch,
+        ["AccessCleanup:MembershipRetentionMonths"] = retention
     };
 
     private static IServiceCollection Register(Dictionary<string, string?> settings)

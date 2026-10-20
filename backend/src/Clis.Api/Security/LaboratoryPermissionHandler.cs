@@ -24,10 +24,17 @@ public sealed class LaboratoryPermissionHandler(IMembershipPermissionStore membe
             return;
         }
 
-        if (await memberships.HasPermissionAsync(new AccessSubject(tenant, subject),
-            new LaboratoryScope(organisation, laboratory), requirement.Permission, request.RequestAborted))
+        try
         {
-            context.Succeed(requirement);
+            if (await memberships.HasPermissionAsync(new AccessSubject(tenant, subject),
+                new LaboratoryScope(organisation, laboratory), requirement.Permission, request.RequestAborted))
+            {
+                context.Succeed(requirement);
+            }
+        }
+        catch (AccessStoreUnavailableException)
+        {
+            // An outage denies: the requirement stays unmet. Other failures still surface as errors.
         }
     }
 }

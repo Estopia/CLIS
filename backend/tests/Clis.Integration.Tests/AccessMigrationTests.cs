@@ -21,7 +21,7 @@ public sealed class AccessMigrationTests
         }
 
         Assert.Equal(0, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.schemas WHERE name = 'access'"));
-        Assert.Equal(0, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE name IN ('SignInTransaction', 'SessionRecord')"));
+        Assert.Equal(0, await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE name IN ('SignInTransaction', 'SessionRecord', 'MembershipGrant', 'MembershipGrantEvent')"));
         Assert.Equal(0, await database.ScalarAsync<int>(
             "SELECT COUNT(*) FROM sys.database_principals WHERE name IN ('clis_access_app', 'clis_access_cleanup') AND type = 'R'"));
 

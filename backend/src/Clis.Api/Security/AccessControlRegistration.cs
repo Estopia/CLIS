@@ -3,6 +3,7 @@ using Clis.Api.Configuration;
 using Clis.Application.Access;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
@@ -83,7 +84,7 @@ public static class AccessControlRegistration
                 .RequireAuthenticatedUser()
                 .AddRequirements(new LaboratoryPermissionRequirement(LaboratoryPermission.Read)));
         services.AddScoped<IAuthorizationHandler, LaboratoryPermissionHandler>();
-        services.AddSingleton<IMembershipPermissionStore, UnavailableMembershipStore>();
+        services.TryAddScoped<IMembershipPermissionStore, UnavailableMembershipStore>();
         services.AddSingleton<DelegatedTokenValidator>();
         return services;
     }

@@ -45,7 +45,12 @@ public sealed class InfrastructureConfigurationTests
 
         Assert.Equal("Microsoft.EntityFrameworkCore.SqlServer", context.Database.ProviderName);
         Assert.Equal(
-            ["Clis.Infrastructure.Persistence.Access.SessionRecordRow", "Clis.Infrastructure.Persistence.Access.SignInTransactionRow"],
+            [
+                "Clis.Infrastructure.Persistence.Access.MembershipGrantEventRow",
+                "Clis.Infrastructure.Persistence.Access.MembershipGrantRow",
+                "Clis.Infrastructure.Persistence.Access.SessionRecordRow",
+                "Clis.Infrastructure.Persistence.Access.SignInTransactionRow"
+            ],
             context.Model.GetEntityTypes().Select(entity => entity.Name).Order().ToArray());
         Assert.Equal(ConnectionState.Closed, context.Database.GetDbConnection().State);
     }

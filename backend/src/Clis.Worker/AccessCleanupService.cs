@@ -16,10 +16,10 @@ public interface IAccessCleanupOperation
     Task<int> RunAsync(DateTimeOffset now, int batchSize, CancellationToken cancellationToken);
 }
 
-internal sealed class SqlAccessCleanupOperation(ClisDbContext db) : IAccessCleanupOperation
+internal sealed class SqlAccessCleanupOperation(ClisDbContext db, IOptions<AccessCleanupOptions> options) : IAccessCleanupOperation
 {
     public Task<int> RunAsync(DateTimeOffset now, int batchSize, CancellationToken cancellationToken) =>
-        AccessCleanup.RunAsync(db, now, batchSize, cancellationToken);
+        AccessCleanup.RunAsync(db, now, batchSize, options.Value.MembershipRetentionMonths, cancellationToken);
 }
 
 public static class AccessCleanupRegistration
@@ -38,6 +38,8 @@ public static class AccessCleanupRegistration
                 $"AccessCleanup:IntervalSeconds must be at least {AccessCleanupOptions.MinimumIntervalSeconds}.")
             .Validate(options => options.BatchSize is >= 1 and <= AccessCleanupOptions.MaximumBatchSize,
                 $"AccessCleanup:BatchSize must be between 1 and {AccessCleanupOptions.MaximumBatchSize}.")
+            .Validate(options => options.MembershipRetentionMonths is >= AccessCleanup.MinimumMembershipRetentionMonths and <= AccessCleanup.MaximumMembershipRetentionMonths,
+                $"AccessCleanup:MembershipRetentionMonths must be between {AccessCleanup.MinimumMembershipRetentionMonths} and {AccessCleanup.MaximumMembershipRetentionMonths}.")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IAccessCleanupOperation, SqlAccessCleanupOperation>();

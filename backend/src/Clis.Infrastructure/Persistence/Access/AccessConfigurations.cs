@@ -27,3 +27,31 @@ internal sealed class SessionRecordConfiguration : IEntityTypeConfiguration<Sess
         builder.HasIndex(row => row.ExpiresAtUtc);
     }
 }
+
+internal sealed class MembershipGrantConfiguration : IEntityTypeConfiguration<MembershipGrantRow>
+{
+    public void Configure(EntityTypeBuilder<MembershipGrantRow> builder)
+    {
+        builder.ToTable("MembershipGrant", "access");
+        builder.HasKey(row => row.Id);
+        // At most one active grant per key; revoked grants stay as history until retention erases them.
+        builder.HasIndex(row => new { row.TenantId, row.ObjectId, row.OrganisationId, row.LaboratoryId, row.Permission })
+            .IsUnique()
+            .HasFilter("[RevokedAtUtc] IS NULL");
+        builder.HasIndex(row => row.RevokedAtUtc);
+        builder.HasIndex(row => row.ValidUntilUtc);
+    }
+}
+
+internal sealed class MembershipGrantEventConfiguration : IEntityTypeConfiguration<MembershipGrantEventRow>
+{
+    public void Configure(EntityTypeBuilder<MembershipGrantEventRow> builder)
+    {
+        builder.ToTable("MembershipGrantEvent", "access");
+        builder.HasKey(row => row.Id);
+        builder.Property(row => row.Reason).HasMaxLength(256);
+        builder.Property(row => row.CorrelationId).HasMaxLength(128);
+        builder.HasOne<MembershipGrantRow>().WithMany().HasForeignKey(row => row.GrantId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(row => new { row.GrantId, row.OccurredAtUtc });
+    }
+}

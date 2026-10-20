@@ -48,6 +48,28 @@ public sealed class AccessStorePersistenceConfigurationTests
 
         Assert.IsType<SqlAccessSessionStore>(scope.ServiceProvider.GetRequiredService<IAccessSessionStore>());
         Assert.IsType<EnvelopeSecretProtector>(scope.ServiceProvider.GetRequiredService<ISecretProtector>());
+        Assert.IsType<SqlMembershipPermissionStore>(scope.ServiceProvider.GetRequiredService<IMembershipPermissionStore>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<MembershipGrantService>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_default_and_persistence_only_hosts_keep_the_deny_all_membership_store(bool persistenceOnly)
+    {
+        var settings = persistenceOnly
+            ? new Dictionary<string, string?> { ["Persistence:Enabled"] = "true", ["ConnectionStrings:Clis"] = EncryptedConnection }
+            : null;
+        await using var factory = new BootstrapFactory("Production", settings);
+        using var client = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+
+        var store = scope.ServiceProvider.GetRequiredService<IMembershipPermissionStore>();
+
+        Assert.IsNotType<SqlMembershipPermissionStore>(store);
+        Assert.Equal("UnavailableMembershipStore", store.GetType().Name);
+        Assert.False(await store.HasPermissionAsync(new AccessSubject(Guid.NewGuid(), Guid.NewGuid()),
+            new LaboratoryScope(Guid.NewGuid(), Guid.NewGuid()), LaboratoryPermission.Read, default));
     }
 
     [Theory]
@@ -97,6 +119,8 @@ public sealed class AccessStorePersistenceConfigurationTests
         Assert.IsType<UnavailableAccessSessionStore>(scope.ServiceProvider.GetRequiredService<IAccessSessionStore>());
         Assert.Null(scope.ServiceProvider.GetService<ISecretProtector>());
         Assert.DoesNotContain(services, descriptor => descriptor.ImplementationType == typeof(SqlAccessSessionStore));
+        Assert.DoesNotContain(services, descriptor => descriptor.ImplementationType == typeof(SqlMembershipPermissionStore));
+        Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(MembershipGrantService));
     }
 
     [Fact]

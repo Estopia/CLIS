@@ -57,7 +57,7 @@ public static class DependencyInjection
     }
 
     /// <summary>
-    /// API host only: replaces the unavailable store with the SQL store and requires an <see cref="IKeyWrapper"/>.
+    /// API host only: replaces the unavailable stores with the SQL session and membership stores and requires an <see cref="IKeyWrapper"/>.
     /// The Worker must not call this, because the key wrapper is the capability to unwrap session secrets.
     /// </summary>
     public static IServiceCollection AddClisAccessSessionStore(this IServiceCollection services, IConfiguration configuration)
@@ -76,6 +76,9 @@ public static class DependencyInjection
         services.AddScoped<ISecretProtector>(provider => new EnvelopeSecretProtector(provider.GetRequiredService<IKeyWrapper>()));
         services.RemoveAll<IAccessSessionStore>();
         services.AddScoped<IAccessSessionStore, SqlAccessSessionStore>();
+        services.RemoveAll<IMembershipPermissionStore>();
+        services.AddScoped<IMembershipPermissionStore, SqlMembershipPermissionStore>();
+        services.AddScoped<MembershipGrantService>();
         return services;
     }
 
