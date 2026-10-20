@@ -250,6 +250,64 @@ consent and assignment in Entra, the key-management provider, local HTTPS and th
 exact Entra redirect change, runtime wiring of the BFF engine, an operator
 front-end for grants and live sign-in.
 
+## Membership Event Retention Decision On 20 October 2026
+
+The user delegated this decision in chat on 20 October 2026 ("set the retention
+period yourself, the main thing is that it is lawful"). This section is the
+engineering owner's proposal under that delegation. It is **not legal advice and
+not a compliance determination**. It is provisional and valid for synthetic data
+only. Before any real identity is processed, the controller's data protection
+officer or legal counsel must confirm it, and the records of processing and any
+required data protection impact assessment must cover it (repository safeguard 17).
+
+**Purpose.** Access control for laboratory resources and accountability for it:
+being able to show who held which permission in which laboratory, when, who
+granted or revoked it and on which approval, so that suspected unauthorised
+access can be investigated. No other use is intended, in particular no
+performance monitoring of staff and no analytics.
+
+**Intended legal basis, to be confirmed by the controller.** Security of
+processing and accountability (GDPR Articles 5(1)(f), 5(2) and 32), with Article
+6(1)(f) as the likely lawful basis for the processing itself. This is an
+assumption for the data protection officer to check, not a conclusion.
+
+**Data.** Pseudonymous identifiers only: the directory tenant and object IDs of
+the subject and of the acting operator, organisation and laboratory IDs, the
+permission, timestamps, a correlation ID and a reason of at most 256 characters.
+The reason must be an approval reference. It must never hold names, e-mail
+addresses, patient data or other health data. These identifiers still count as
+personal data.
+
+**Schedule.**
+
+| Record                               | Retained                                                           |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| Active grant and its events          | While the grant is active                                          |
+| Revoked or expired grant, its events | 24 months after the grant ended (revocation or expiry), then erase |
+| Session and sign-in transaction rows | Already bounded: minutes, removed by cleanup                       |
+
+All records of one grant leave together, so history never outlives its grant by
+less than the period and no event is deleted while its grant is still active. The
+period is configurable, default 24 months, and startup rejects values below 12 or
+above 36 months, so retention can neither disappear nor become open-ended.
+Deletion runs only through the cleanup role, in bounded batches. The application
+role can insert and select events but cannot update or delete them.
+
+**Why 24 months.** It follows the data minimisation and storage limitation
+principles and sits at the upper end of the 12 to 24 month range commonly used
+for authentication and audit records. It is long enough to cover incident
+investigation and annual audit cycles, and no longer than needed. I did not
+identify a statutory minimum for this specific record type. Retention periods
+for clinical documentation are a separate matter and do not apply to access
+grant events. A legal hold, regulator request or contract may require a longer
+period; change it then by configuration and amend this section.
+
+**Limits of this decision.** It does not address data subject requests, which
+the controller must handle with the accountability exception in mind, nor
+cross-border transfers (the dev environment is in Germany West Central), nor
+processor agreements, nor backup retention in the database service. No real
+identity may be granted a membership until those are reviewed.
+
 References: [Microsoft JWT bearer guidance](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0),
 [openid-client](https://github.com/panva/openid-client),
 [Entra access tokens](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens),
