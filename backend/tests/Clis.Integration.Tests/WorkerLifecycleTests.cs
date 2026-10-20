@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using Clis.Worker;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Clis.Integration.Tests;
@@ -22,6 +24,21 @@ public sealed class WorkerLifecycleTests
 
         Assert.True(worker.ExecuteTask.IsCompletedSuccessfully);
         Assert.Equal(["CLIS Worker ready.", "CLIS Worker stopped."], logger.Messages.ToArray());
+    }
+
+    [Fact]
+    public async Task Default_worker_registers_no_cleanup_and_starts_and_stops_cleanly()
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        builder.Services.AddAccessCleanup(builder.Configuration);
+        builder.Services.AddHostedService<WorkerService>();
+        using var host = builder.Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        Assert.DoesNotContain(builder.Services, descriptor => descriptor.ImplementationType == typeof(AccessCleanupService));
+        Assert.Single(host.Services.GetServices<IHostedService>());
+        await host.StartAsync(timeout.Token);
+        await host.StopAsync(timeout.Token);
     }
 
     private sealed class LifecycleLogger : ILogger<WorkerService>

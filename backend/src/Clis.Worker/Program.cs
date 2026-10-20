@@ -13,6 +13,7 @@ builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
 builder.Services.AddClisInfrastructure(builder.Configuration);
 builder.Services.Configure<MessagingOptions>(builder.Configuration.GetSection(MessagingOptions.SectionName));
 builder.Services.AddHostedService<WorkerService>();
+builder.Services.AddAccessCleanup(builder.Configuration);
 
 var observability = builder.Configuration.GetSection(ObservabilityOptions.SectionName).Get<ObservabilityOptions>() ?? new();
 if (observability.Enabled)
