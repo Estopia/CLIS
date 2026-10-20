@@ -96,15 +96,18 @@ node scripts/dotnet.mjs build backend/CLIS.sln --configuration Release --no-rest
 node scripts/dotnet.mjs test backend/CLIS.sln --configuration Release --no-build
 ```
 
-## Planned SQL Test Environment
+## SQL Test Environment
 
-No SQL-backed tests or migrations exist yet. When the access-store SQL provider
-is implemented, its suites are planned to need `CLIS_SQL_TESTS=required` and
-`CLIS_TEST_SQL_CONNECTION`. The connection must target a dedicated synthetic-only
-SQL Server instance whose login may `CREATE DATABASE`; never commit it. Schema
-changes will be applied by an explicit migration command against an explicitly
-supplied connection, never at application startup. Provisioning such a host
-needs your approval first.
+The access-store SQL suites need `CLIS_SQL_TESTS=required` and
+`CLIS_TEST_SQL_CONNECTION`. Without them they are skipped and the default run
+stays independent of Azure and SQL. The connection must target a dedicated
+synthetic-only SQL Server or Azure SQL Database instance whose login may
+`CREATE DATABASE`; never commit it. Each test class creates one database named
+`clis_access_<guid>` and drops it afterwards. Killing a run leaves that database
+behind, so check the server and delete leftovers. The schema comes from the EF
+Core migration, applied by the test fixture and by an explicit migration command
+against an explicitly supplied connection, never at application startup.
+Provisioning such a host needs your approval first.
 
 ## Local Infrastructure Checks
 

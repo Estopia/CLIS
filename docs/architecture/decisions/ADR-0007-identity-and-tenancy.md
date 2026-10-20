@@ -216,16 +216,34 @@ Transaction states are `Pending`, `Claimed`, `Completed`, `Cancelled` and expire
 Completion and cancellation serialise on the transaction. If cancellation wins,
 completion cannot create a session; if completion commits first, cancellation
 revokes the linked session. A repeated claim or completion returns a generic
-conflict, never a cookie. These outcomes are specified and covered by the BFF
-contract tests, but **a durable implementation does not exist yet**.
+conflict, never a cookie. The SQL provider below implements these outcomes with
+conditional updates, and the SQL suite exercises them against a real database.
 
-**Not implemented, gated:** plan Task 7 (SQL schema, migrations and
-`SqlAccessSessionStore`) needs an approved x64 SQL Server test host and
-`CLIS_TEST_SQL_CONNECTION` (Gate A). Task 8 (membership grants and append-only
+The SQL provider (plan Tasks 7 and 9) is implemented in
+`SqlAccessSessionStore` with an EF Core migration. Claim, completion and
+cancellation are single conditional `UPDATE` statements, and completion and
+revocation share one transaction. Session secrets are encrypted with the subject
+bound into the associated data, so a row whose tenant or object columns were
+altered cannot be decrypted. The migration creates two database roles:
+`clis_access_app` (select, insert and update; it revokes by update and never
+deletes) and `clis_access_cleanup` (select and delete only). The Worker removes
+expired rows through the cleanup role's operation and is built without a key
+wrapper, secret protector or session store, so it cannot unwrap session secrets.
+Cleanup keeps a completed transaction one minute past its session's expiry,
+because that transaction is the only link for revoking the session. **Neither
+role is assigned to any deployed identity yet**; that is a separately approved
+environment step.
+
+The SQL suite ran against a dedicated synthetic-only Azure SQL Database test
+server (Entra-only, `germanywestcentral`), not the x64 SQL Server host the plan
+assumed. Azure SQL Database may differ from other SQL Server editions in
+isolation and feature support, so a classic SQL Server run remains unverified.
+
+**Not implemented, gated:** plan Task 8 (membership grants and append-only
 events) needs an approved purpose, legal basis and retention schedule (Gate B).
-Task 9 (expired-row cleanup) depends on Task 7. The runnable membership provider
-therefore still denies all access, and atomicity across API instances is a
-requirement that no provider has yet demonstrated.
+The runnable membership provider therefore still denies all access, and there is
+still no production `IKeyWrapper`, so an enabled access store fails startup by
+design.
 
 Not covered by any approval yet: private workload credentials, the API app role,
 consent and assignment in Entra, the key-management provider, local HTTPS and the

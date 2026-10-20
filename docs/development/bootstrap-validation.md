@@ -180,8 +180,12 @@ not deployment validation. The original PRD remains unchanged.
 
 ## API-Owned Access Store Increment On 19 October 2026
 
-Plan Tasks 1-6 and a hardening pass were implemented locally; Tasks 7-9 were not
-(Gate A: SQL host; Gate B: retention schedule). Final verification used Node
+Plan Tasks 1-6 and a hardening pass were implemented locally, followed by Task 7
+(SQL store and migration) and Task 9 (expired-row cleanup) after a dedicated
+Azure SQL Database test server was provisioned. Task 8 (membership) was not
+implemented (Gate B: retention schedule). The table below is the verification of
+Tasks 1-6 from the committed tree at that time; Tasks 7 and 9 are recorded in the
+next section. Final verification used Node
 24.20.0 with telemetry opt-outs, from the committed tree:
 
 | Check                                          | Result                                   |
@@ -210,3 +214,43 @@ store has no real provider (belongs to Task 7), signing-key refresh on a key
 miss, a client request timeout (an uncertain completion must then be cancelled,
 never retried) and edge-level limits for unauthenticated floods. The review was
 static and is not a certification.
+
+## SQL Store, Cleanup And Azure Dev Environment On 20 October 2026
+
+With explicit permission for Azure, a development resource group was created in
+`germanywestcentral` (`westeurope` refused new customers for this subscription)
+from the repository Bicep templates after a clean `what-if`. SQL (Entra-only,
+public access off), Key Vault (RBAC, purge protection), Storage (no shared key,
+no public blobs), Service Bus (no local auth), the container registry (no admin
+user, no anonymous pull), monitoring with a 1 GB daily cap and the managed
+identities deployed and were read back against the template settings. A monthly
+budget alerts at 80% and 100%. **The Container Apps environment failed twice**
+(capacity error, then a provisioning timeout) and was deleted; no apps run. The
+templates were deployed with placeholder images, and the repository parameter
+file still names `westeurope`.
+
+A separate Azure SQL Database server (Entra-only, one operator firewall rule)
+holds only synthetic test databases. The operator's public address is dynamic, so
+the rule is refreshed by a private helper before each run.
+
+| Check                                        | Result                                           |
+| -------------------------------------------- | ------------------------------------------------ |
+| SQL store suite, three consecutive runs      | 17 of 17 each                                    |
+| Cleanup SQL tests, two consecutive runs      | 4 of 4 each                                      |
+| Mutation: claim without `Pending`            | claim-once test red (3 failed)                   |
+| Mutation: completion without `Claimed`       | 4 tests red, incl. completion-vs-cancel          |
+| Full Integration project, SQL variables set  | 257 of 257, none skipped, after the hardening    |
+| Default run, SQL variables unset             | 12 + 9 + 231 passed, 26 skipped, none failed     |
+| Locked restore, whitespace format, leak scan | clean; test server held only `master` afterwards |
+
+Two early attempts to run the SQL suite failed for a test-environment reason: the
+address the server saw had changed and no longer matched its firewall rule. One
+mutation check was invalid because a line-number edit missed its target, so it
+was repeated with a pattern match and a one-line diff before running. A hardening
+round then added separate database roles, subject binding in the session
+ciphertext and a Worker without key-wrapper access. It passed the full SQL run
+above, which was one run, not repeated three times.
+
+Not verified: a classic SQL Server (the test server is Azure SQL Database),
+assignment of the roles to a deployed identity, any live sign-in, and the
+container apps.

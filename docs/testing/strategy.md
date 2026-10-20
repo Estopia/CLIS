@@ -79,12 +79,20 @@ and the BFF client; the Debug and Release backend runs both pass 12 Domain, 9
 Application and 195 Integration tests. Startup-rejection tests use a
 `StartupRejection` helper because `WebApplicationFactory` can surface
 `ObjectDisposedException` instead of the validator's failure in about 3% of
-starts (11 of 358 measured). SQL-backed suites for the transaction lifecycle,
-concurrency and membership do **not exist yet**. When Task 7 lands they are
-planned to run only with `CLIS_SQL_TESTS=required` and
-`CLIS_TEST_SQL_CONNECTION` set, to be reported as skipped (never passed) when off,
-and to fail when required but unconfigured. Nothing reads these variables today.
+starts (11 of 358 measured). SQL-backed suites for the sign-in transaction
+lifecycle, session store, migration and expired-row cleanup run only with
+`CLIS_SQL_TESTS=required` and `CLIS_TEST_SQL_CONNECTION` set. They are reported as
+skipped (never passed) when off and fail when required but unconfigured. With
+the variables unset the default run passes 12 Domain, 9 Application and 231
+Integration tests with 26 skipped. With them set against a dedicated Azure SQL
+Database test server the whole Integration project passed 257 of 257. The
+concurrency tests cover simultaneous claims, completion against cancellation in
+both orders, expiry during redemption and previous-session rotation.
+Mutation checks (removing the `Pending` condition of the claim, then the
+`Claimed` condition of completion) turned the claim-once and
+completion-versus-cancellation tests red. SQL suites for **membership** do not
+exist yet (Task 8, gated).
 
-SQL-provider tests are deferred until a real schema/query exists and an appropriate SQL Server test platform is agreed. Do not substitute an EF in-memory provider and claim SQL semantics, transactions or constraints are covered. Testcontainers or a macOS database workaround is not a bootstrap requirement.
+SQL-provider tests run only against a real SQL Server family database. Do not substitute an EF in-memory provider and claim SQL semantics, transactions or constraints are covered. Testcontainers or a macOS database workaround is not a bootstrap requirement.
 
 Local Bicep compilation proves syntax/type compatibility and template invariants only, not deployability, identity existence, SQL data-plane grants, private-network reachability, regional capacity or cost. Optional local API/Worker container builds must never publish images. Cloud deployment and live integration checks require separate authorisation.
