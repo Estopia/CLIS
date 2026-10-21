@@ -276,7 +276,8 @@ The first full SQL run failed one test: the role test expected SQL error 229 for
 `ALTER TABLE` without the right, but Azure SQL answered 1088. The permission
 matrix itself was correct, so the test now accepts either number for that one
 statement and keeps 229 for all data changes. Not verified: a classic SQL Server,
-assignment of the roles to a deployed identity, a production key wrapper and any
+assignment of the roles to a deployed identity, a key wrapper against a real vault
+(a wrapper was added later, see the last section) and any
 live sign-in.
 
 ## Container Apps In France Central On 21 October 2026
@@ -303,3 +304,33 @@ therefore a running bootstrap, not a connected system. Not verified: reaching th
 API's `/health` endpoint from inside the environment beyond the platform's own
 probes, cross-region latency to the main region, and any behaviour with real
 configuration.
+
+## Key Vault Wrapper And Full Verification On 21 October 2026
+
+A Key Vault key wrapper that had been written but not verified was reviewed,
+extended (user-assigned managed identity, the `Dev` environment and the EU regions
+of this environment) and committed. Its behaviour is described in
+[ADR-0007](../architecture/decisions/ADR-0007-identity-and-tenancy.md). The tests
+use a synthetic cryptography client and make no network call.
+
+| Check                                          | Result                                                                  |
+| ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`, `pnpm check` | exit 0 (lint, types, web tests, build, backend, infrastructure, format) |
+| `pnpm web:smoke`                               | 4 Chromium tests passed                                                 |
+| Default backend run, Debug and Release         | 12 + 9 + 301 passed, 42 skipped, none failed                            |
+| Full Integration project, SQL variables set    | 343 of 343, none skipped                                                |
+| Test server afterwards                         | held only `master`                                                      |
+
+An attempt to add the wrapping key and a key-scoped role for the API identity to
+the templates was abandoned. The `what-if` failed with `ForbiddenByConnection`
+because the vault refuses data-plane access with public access disabled and no
+bypass, and the resource group has no private network. The template, the
+infrastructure checks (which allow only registry pull grants and a one-resource
+vault) and the deployment were left unchanged, so no key exists and the API
+identity has no key access.
+
+Not verified or not done: a key in a vault and a real wrap and unwrap against it,
+private networking, SQL roles for the deployed identities (the main database is
+private and unreachable from here), live Entra sign-in and the app registrations
+it needs, a classic SQL Server, and data protection officer or legal confirmation
+of the retention schedule.

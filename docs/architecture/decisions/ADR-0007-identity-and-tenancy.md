@@ -187,8 +187,9 @@ Implemented and tested locally (plan Tasks 1-6):
   lifetimes (transactions five minutes, sessions fifteen minutes) and
   `IAccessSessionStore` with an `AccessStoreUnavailableException` failure model.
 - Envelope encryption: AES-256-GCM with a fresh data key per record, bound to a
-  purpose string as associated data, behind an `IKeyWrapper` port. **No
-  production key wrapper exists**; the key provider is a separate approval.
+  purpose string as associated data, behind an `IKeyWrapper` port. The only
+  adapter is the Key Vault wrapper described below, which is gated to synthetic
+  development; the key provider for real data is a separate approval.
 - A separate workload identity scheme for the BFF with its own app role, an
   approved-caller list disjoint from the user caller list (compared as parsed
   GUIDs) and no `scp`. A user token, ID token or workload token never stands in
@@ -251,14 +252,44 @@ after the configured period (default 24 months, 12 to 36 enforced). The SQL
 membership store is registered only in the API when persistence and the access
 store are both enabled; the runnable default still denies all access. The
 schedule is provisional (see below) and still needs data protection officer or
-legal confirmation before any real identity is granted. There is still no
-production `IKeyWrapper`, so an enabled access store fails startup by design, and
+legal confirmation before any real identity is granted. A Key Vault key wrapper
+exists (next section) but is not deployed or enabled, so an enabled access store
+still fails startup in every deployed environment by design, and
 no operator front-end for grants exists.
 
 Not covered by any approval yet: private workload credentials, the API app role,
 consent and assignment in Entra, the key-management provider, local HTTPS and the
 exact Entra redirect change, runtime wiring of the BFF engine, an operator
 front-end for grants and live sign-in.
+
+## Key Vault Key Wrapper On 21 October 2026
+
+`KeyVaultKeyWrapper` wraps the 256-bit data keys with `RSA-OAEP-256` through a
+managed identity only (system-assigned, or user-assigned by client ID) and never
+falls back to a developer or interactive credential. The key URI must be a
+versioned Azure public-cloud Key Vault key URI of at most 128 characters; a stored
+version may select another version of the same configured vault and key, never
+another endpoint. Provider results are checked for algorithm, key ID and length,
+plaintext buffers are zeroed on failure, and every provider failure becomes the
+generic `AccessStoreUnavailableException`. It is registered by the API only, never
+by the Worker.
+
+Registration is off by default and fails startup unless the environment is
+`Development` or `Dev`, `SyntheticDevelopmentApproved` is explicitly true, a
+declared EU region and a valid key URI are given, and no other wrapper is
+registered. `Production` and `Staging` are refused. The region is a declaration,
+not proof of residency, and the synthetic flag is a technical gate, not approval
+to retain real identities.
+
+**Not usable in the deployed dev environment, and why:** the Key Vault has public
+network access disabled and no bypass, and the resource group has no virtual
+network or private endpoint. Creating a key is a data-plane operation and was
+refused (`ForbiddenByConnection`) when attempted through the template, so no key
+exists and no role grants the API identity access to one. Enabling the access
+store additionally requires live Entra authentication, real app registrations and
+explicit workload client IDs, which remain separately gated. Opening the vault or
+adding private networking only to host an unused key was judged not worth the
+risk and recurring cost, so both are decisions for the owner.
 
 ## Membership Event Retention Decision On 20 October 2026
 
