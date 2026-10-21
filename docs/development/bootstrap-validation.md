@@ -329,8 +329,46 @@ infrastructure checks (which allow only registry pull grants and a one-resource
 vault) and the deployment were left unchanged, so no key exists and the API
 identity has no key access.
 
-Not verified or not done: a key in a vault and a real wrap and unwrap against it,
-private networking, SQL roles for the deployed identities (the main database is
-private and unreachable from here), live Entra sign-in and the app registrations
-it needs, a classic SQL Server, and data protection officer or legal confirmation
-of the retention schedule.
+Not verified or not done at that time (superseded by the section below, except
+live Entra sign-in, its app registrations and legal confirmation): a key in a
+vault and a real wrap and unwrap against it, private networking, SQL roles for the
+deployed identities, a classic SQL Server (which does not exist as a target) and
+data protection officer or legal confirmation of the retention schedule.
+
+## Private Connectivity, Key And SQL Roles On 21 October 2026
+
+The owner approved private connectivity and the 24-month retention schedule, and
+confirmed that Azure SQL Database is the only database target. The `network`
+module adds one virtual network in `francecentral`, two private DNS zones and
+private endpoints for the Key Vault and the main SQL server. The Container Apps
+environment was recreated inside it, internal only (the setting cannot be changed
+on an existing environment). Key Vault and SQL still have public access disabled.
+
+| Check                                                    | Result                                                                  |
+| -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `pnpm infra:build` with the new module and invariants    | exit 0; 11 modules, 34 standalone resources                             |
+| `what-if` before the deployment                          | only the network resources created, no deletions                        |
+| Private endpoint connections                             | both `Approved`; environment internal                                   |
+| Vault and SQL names inside the environment               | both resolve to private addresses; TCP 443 and 1433 succeed             |
+| API identity: wrap then unwrap a random 256-bit key      | round trip equal, `RSA-OAEP-256`, through Private Link                  |
+| Worker identity: wrap                                    | refused                                                                 |
+| Main database migrations                                 | 2 applied; 4 `access` tables present                                    |
+| API identity rights in SQL (select/insert/update/delete) | sessions 1110, membership events 1100, no ALTER                         |
+| Worker identity rights in SQL                            | sessions 1001, membership events 1001, no ALTER                         |
+| Vault and SQL after each maintenance window              | public access `Disabled`, no firewall or IP rule, no operator role left |
+
+The vault refuses even Azure resource API calls while public access is off, so the
+wrapping key and the database migration were done in two short scripted
+maintenance windows (a temporary operator role or firewall rule, then removed and
+checked). The in-network proof used a one-off Container Apps job with the real
+identities and was deleted afterwards. Three attempts of that script failed on my
+own mistakes before the final run: an argument the CLI read as an option, a
+missing `awk`, and a login flag that is no longer supported. The first successful
+TCP connection alone proved nothing, because it would also succeed against a
+public address; the name resolution to private addresses is the real evidence.
+
+Not done and still gated: enabling the Key Vault wrapper or the access store in
+the apps, which needs live Entra authentication, real app registrations and
+explicit workload client IDs. The apps run in bootstrap mode with persistence
+off. Egress is the platform default and unrestricted, and cost over a full month
+has not been observed.

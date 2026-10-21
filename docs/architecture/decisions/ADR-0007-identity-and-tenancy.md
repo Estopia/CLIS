@@ -231,14 +231,15 @@ deletes) and `clis_access_cleanup` (select and delete only). The Worker removes
 expired rows through the cleanup role's operation and is built without a key
 wrapper, secret protector or session store, so it cannot unwrap session secrets.
 Cleanup keeps a completed transaction one minute past its session's expiry,
-because that transaction is the only link for revoking the session. **Neither
-role is assigned to any deployed identity yet**; that is a separately approved
-environment step.
+because that transaction is the only link for revoking the session. **In the
+deployed dev database on 21 October 2026** the API identity is a member of
+`clis_access_app` and the Worker identity of `clis_access_cleanup`, each created
+as a contained user from its client ID; no other grants exist.
 
 The SQL suite ran against a dedicated synthetic-only Azure SQL Database test
-server (Entra-only, `germanywestcentral`), not the x64 SQL Server host the plan
-assumed. Azure SQL Database may differ from other SQL Server editions in
-isolation and feature support, so a classic SQL Server run remains unverified.
+server (Entra-only, `germanywestcentral`). Azure SQL Database is the only
+database target of this product, so there is no classic SQL Server to verify;
+the suite therefore tests the platform that is deployed.
 
 **Task 8 implemented on 20 October 2026, after the retention decision below:**
 `access.MembershipGrant` holds current state (a filtered unique index allows one
@@ -281,15 +282,30 @@ registered. `Production` and `Staging` are refused. The region is a declaration,
 not proof of residency, and the synthetic flag is a technical gate, not approval
 to retain real identities.
 
-**Not usable in the deployed dev environment, and why:** the Key Vault has public
-network access disabled and no bypass, and the resource group has no virtual
-network or private endpoint. Creating a key is a data-plane operation and was
-refused (`ForbiddenByConnection`) when attempted through the template, so no key
-exists and no role grants the API identity access to one. Enabling the access
-store additionally requires live Entra authentication, real app registrations and
-explicit workload client IDs, which remain separately gated. Opening the vault or
-adding private networking only to host an unused key was judged not worth the
-risk and recurring cost, so both are decisions for the owner.
+**Private connectivity, 21 October 2026.** The owner approved private
+connectivity. A virtual network in the apps region (`francecentral`) now holds the
+Container Apps environment (internal only) and private endpoints for the Key
+Vault and the main SQL server, both of which keep public network access disabled
+and reach their private DNS zones from that network. Private endpoints may point
+at resources in another region; the data stays in the EU. The recurring cost is
+about two private endpoints plus DNS, within the development budget. Egress is the
+platform default with no NAT gateway or firewall, so outbound access is **not**
+restricted; that needs a separate design before real data.
+
+**Wrapping key.** Creating a key is refused while public access is off, even
+through the Azure resource API (`ForbiddenByConnection`). The key was therefore
+created once in a short, scripted maintenance window (temporary operator role and
+firewall rule, then both removed and public access set to `Disabled` again,
+checked afterwards). The API identity holds only the wrap/unwrap crypto role on
+the vault, the Worker none. This was proven from inside the network with a
+one-off job that used the real identities: the vault and SQL names resolve to
+private addresses, the API identity wraps and unwraps a random 256-bit key
+through `RSA-OAEP-256`, and the Worker identity is refused. The main database was
+migrated in the same kind of window with an idempotent script. Both identities
+then signed in to it from the network with exactly the rights of their role.
+Not done: enabling the wrapper or the access store in the apps, which still
+requires live Entra authentication, real app registrations and explicit workload
+client IDs. The apps therefore stay in bootstrap mode.
 
 ## Membership Event Retention Decision On 20 October 2026
 
@@ -300,6 +316,11 @@ not a compliance determination**. It is provisional and valid for synthetic data
 only. Before any real identity is processed, the controller's data protection
 officer or legal counsel must confirm it, and the records of processing and any
 required data protection impact assessment must cover it (repository safeguard 17).
+
+**Owner approval, 21 October 2026.** The product owner approved the 24-month
+schedule in chat. That is the owner's decision and I record it as such. It is not
+legal advice and not a data protection officer's sign-off, so the condition above
+still stands before any real identity is processed.
 
 **Purpose.** Access control for laboratory resources and accountability for it:
 being able to show who held which permission in which laboratory, when, who

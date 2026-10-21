@@ -8,18 +8,19 @@ groups are assumed by the template scope; none is created here.
 
 ## Module Map
 
-| Module                       | Definitions and deliberate boundaries                                                                                                                                                     |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identities`                 | Separate API and Worker user-assigned identities, each returning resource ID, client ID and principal ID. No Entra directory objects.                                                     |
-| `monitoring`                 | Log Analytics and workspace-linked Application Insights; local authentication disabled, 30-day baseline retention and configurable ingestion cap. Application telemetry remains disabled. |
-| `container-registry`         | Configurable Basic/Standard/Premium registry, no admin or anonymous pull; exactly two resource-scoped AcrPull assignments. No push role.                                                  |
-| `container-apps-environment` | Consumption environment; console/system diagnostics route to the workspace through Azure Monitor, with no shared keys. No invented virtual network.                                       |
-| `container-apps`             | HTTPS-only internal API ingress on 8080 with `/health` startup/liveness/readiness probes; separate Worker with no ingress or custom scaler.                                               |
-| `sql`                        | Entra-only logical server administered by an externally supplied group, disabled public access, TLS 1.2, database with configurable SKU and size. No SQL users or grants.                 |
-| `storage`                    | StorageV2, HTTPS/TLS 1.2, OAuth, disabled shared keys/anonymous access/public networking; private reports/attachments containers with 30-day delete protection and versioning.            |
-| `service-bus`                | Only analyzer-events, integration-events and notifications queues; Basic/Standard/Premium, TLS 1.2 and local/SAS authentication disabled. No topics, clients or data grants.              |
-| `key-vault`                  | RBAC, 90-day soft deletion, purge protection and disabled public access. No keys, secrets, fabricated references or unnecessary reader roles.                                             |
-| `health-data-services`       | Optional network-restricted workspace and FHIR R4 service; Entra context, service audience, retained version history and no CORS origins. No synchronisation or data grants.              |
+| Module                       | Definitions and deliberate boundaries                                                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `identities`                 | Separate API and Worker user-assigned identities, each returning resource ID, client ID and principal ID. No Entra directory objects.                                                            |
+| `monitoring`                 | Log Analytics and workspace-linked Application Insights; local authentication disabled, 30-day baseline retention and configurable ingestion cap. Application telemetry remains disabled.        |
+| `container-registry`         | Configurable Basic/Standard/Premium registry, no admin or anonymous pull; exactly two resource-scoped AcrPull assignments. No push role.                                                         |
+| `container-apps-environment` | Consumption environment, internal-only inside the delegated `apps` subnet; console/system diagnostics route to the workspace through Azure Monitor, with no shared keys.                         |
+| `container-apps`             | HTTPS-only internal API ingress on 8080 with `/health` startup/liveness/readiness probes; separate Worker with no ingress or custom scaler.                                                      |
+| `sql`                        | Entra-only logical server administered by an externally supplied group, disabled public access, TLS 1.2, database with configurable SKU and size. No SQL users or grants.                        |
+| `storage`                    | StorageV2, HTTPS/TLS 1.2, OAuth, disabled shared keys/anonymous access/public networking; private reports/attachments containers with 30-day delete protection and versioning.                   |
+| `service-bus`                | Only analyzer-events, integration-events and notifications queues; Basic/Standard/Premium, TLS 1.2 and local/SAS authentication disabled. No topics, clients or data grants.                     |
+| `key-vault`                  | RBAC, 90-day soft deletion, purge protection and disabled public access. One wrap/unwrap-only crypto grant for the API identity, none for the Worker. No keys, secrets or fabricated references. |
+| `network`                    | Virtual network with a delegated `apps` subnet and an `endpoints` subnet, private DNS zones for Key Vault and SQL, and exactly two private endpoints. No public IP, NAT gateway or firewall.     |
+| `health-data-services`       | Optional network-restricted workspace and FHIR R4 service; Entra context, service audience, retained version history and no CORS origins. No synchronisation or data grants.                     |
 
 Main embeds ten module deployments and 24 resource declarations including optional
 FHIR. All examples disable FHIR, leaving 22 non-deployment resource declarations.
@@ -110,7 +111,7 @@ The Linux digest was obtained from the official GitHub release API for
 `Azure/bicep` tag `v0.48.1`. The build script prefers `.tools/bicep`, then an already
 installed standalone `bicep` of exactly that version. It never installs or invokes
 Azure CLI. All module imports are local; `build` and `build-params` use
-`--no-restore`. Main, all ten modules and all four examples compile independently
+`--no-restore`. Main, all eleven modules and all four examples compile independently
 into ignored `.artifacts/bicep/`. Compiler warnings fail the wrapper rather than
 being suppressed. Telemetry is opted out in child processes and CI.
 
@@ -147,9 +148,7 @@ schema escapes or warning suppressions are used.
 
 This infrastructure is intentionally **not production deployment-ready**:
 
-- SQL, Storage, Key Vault and optional FHIR have no private endpoints, private
-  DNS, approved virtual network or app network path. They are deliberately
-  inaccessible to workloads. Container Apps internal ingress is an
+- Only Key Vault and SQL have private endpoints and private DNS, through the `network` module. Storage, Service Bus, the registry and optional FHIR have none (ACR Basic and Service Bus Basic cannot). Egress is the platform default with no NAT gateway or firewall. Container Apps internal ingress is an
   environment-scoped boundary, not proof of private-network isolation.
 - Real Entra authentication and authorisation are not implemented by these
   templates or application bootstrap. External API ingress stays false until
