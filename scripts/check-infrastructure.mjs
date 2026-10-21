@@ -14,9 +14,11 @@ const moduleNames = [
   'storage',
   'service-bus',
   'key-vault',
+  'network',
   'health-data-services',
 ];
 const acrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d';
+const keyVaultCryptoServiceEncryptionUser = 'e147488a-f6f5-4113-8e2d-b22465e65bf6';
 
 function visit(value, callback) {
   callback(value);
@@ -59,8 +61,9 @@ export function checkSafety(template) {
         ? template.variables?.[reference[1]]
         : resource.properties.roleDefinitionId;
       assert.ok(
-        roleDefinition?.includes(acrPull),
-        'Only intentional registry AcrPull grants are enabled',
+        roleDefinition?.includes(acrPull) ||
+          roleDefinition?.includes(keyVaultCryptoServiceEncryptionUser),
+        'Only intentional registry AcrPull and vault wrapping-key crypto grants are enabled',
       );
       assert.equal(resource.properties.principalType, 'ServicePrincipal');
       assert.ok(resource.scope, 'RBAC must have resource scope');
@@ -114,6 +117,11 @@ export function checkModule(name, template) {
     assert.ok(template.outputs.pullAssignmentsReady);
   } else if (name === 'container-apps-environment') {
     const environment = one(template, 'Microsoft.App/managedEnvironments');
+    assert.equal(environment.properties.vnetConfiguration.internal, true);
+    assert.equal(
+      environment.properties.vnetConfiguration.infrastructureSubnetId,
+      "[parameters('infrastructureSubnetId')]",
+    );
     assert.equal(environment.properties.appLogsConfiguration.destination, 'azure-monitor');
     assert.deepEqual(environment.properties.workloadProfiles, [
       { name: 'Consumption', workloadProfileType: 'Consumption' },
@@ -229,7 +237,42 @@ export function checkModule(name, template) {
     assert.equal(vault.properties.networkAcls.defaultAction, 'Deny');
     assert.equal(vault.properties.networkAcls.bypass, 'None');
     assert.ok(vault.properties.softDeleteRetentionInDays >= 7);
-    assert.equal(resources(template).length, 1, 'No secrets or unnecessary grants');
+    const grant = one(template, 'Microsoft.Authorization/roleAssignments');
+    const variableName = /^\[variables\('([^']+)'\)\]$/.exec(
+      grant.properties.roleDefinitionId,
+    )?.[1];
+    assert.ok(
+      template.variables?.[variableName]?.includes(keyVaultCryptoServiceEncryptionUser),
+      'The only vault grant is the wrapping-key crypto role',
+    );
+    assert.match(grant.properties.principalId, /apiPrincipalId/, 'Only the API identity');
+    assert.equal(
+      resources(template).length,
+      2,
+      'Vault and one grant; no secrets or keys in the template',
+    );
+  } else if (name === 'network') {
+    const endpoints = ofType(template, 'Microsoft.Network/privateEndpoints');
+    assert.equal(endpoints.length, 2, 'Only the Key Vault and SQL private endpoints');
+    assert.equal(ofType(template, 'Microsoft.Network/privateDnsZones').length, 2);
+    assert.match(template.variables.keyVaultZone, /privatelink.*vaultcore/);
+    assert.match(template.variables.sqlZone, /privatelink.*sqlServerHostname/);
+    assert.equal(ofType(template, 'Microsoft.Network/virtualNetworks').length, 1);
+    assert.equal(ofType(template, 'Microsoft.Network/publicIPAddresses').length, 0);
+    assert.equal(ofType(template, 'Microsoft.Network/natGateways').length, 0);
+    const subnets = one(template, 'Microsoft.Network/virtualNetworks').properties.subnets;
+    assert.deepEqual(subnets.map((subnet) => subnet.name).sort(), ['apps', 'endpoints']);
+    assert.equal(
+      subnets.find((subnet) => subnet.name === 'apps').properties.delegations[0].properties
+        .serviceName,
+      'Microsoft.App/environments',
+    );
+    assert.equal(
+      subnets.find((subnet) => subnet.name === 'endpoints').properties
+        .privateEndpointNetworkPolicies,
+      'Disabled',
+    );
+    assert.equal(resources(template).length, 9);
   } else if (name === 'health-data-services') {
     assert.equal(
       one(template, 'Microsoft.HealthcareApis/workspaces').properties.publicNetworkAccess,
@@ -264,7 +307,7 @@ export async function checkInfrastructure() {
   const main = await readJson('main.json');
   checkSafety(main);
   const deployments = ofType(main, 'Microsoft.Resources/deployments');
-  assert.equal(deployments.length, 10);
+  assert.equal(deployments.length, 11);
   for (const deployment of deployments)
     checkModule(deployment.name, deployment.properties.template);
   assert.equal(

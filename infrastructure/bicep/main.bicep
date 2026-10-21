@@ -10,6 +10,11 @@ param location string = resourceGroup().location
 @description('Region of the Container Apps environment and apps; set it only when the main region lacks capacity.')
 param appsLocation string = location
 
+@description('Address space of the virtual network that hosts the apps and the private endpoints.')
+param vnetAddressPrefix string = '10.20.0.0/24'
+param appsSubnetPrefix string = '10.20.0.0/27'
+param endpointsSubnetPrefix string = '10.20.0.64/28'
+
 @minLength(1)
 @maxLength(8)
 param projectName string = 'clis'
@@ -107,6 +112,7 @@ var names = {
   insights: '${base}-ai'
   registry: 'clis${take(projectToken, 4)}${environment}${take(regionToken, 3)}${uniqueSuffix}'
   appEnvironment: '${base}-cae'
+  vnet: '${base}-vnet'
   api: '${base}-api'
   worker: '${base}-job'
   sqlServer: '${base}-sql-${uniqueSuffix}'
@@ -154,6 +160,7 @@ module appEnvironment './modules/container-apps-environment.bicep' = {
     location: appsLocation
     tags: resourceTags
     workspaceId: monitoring.outputs.workspaceId
+    infrastructureSubnetId: network.outputs.appsSubnetId
   }
 }
 
@@ -206,7 +213,26 @@ module serviceBus './modules/service-bus.bicep' = {
 
 module keyVault './modules/key-vault.bicep' = {
   name: 'key-vault'
-  params: { name: names.keyVault, location: location, tags: resourceTags }
+  params: {
+    name: names.keyVault
+    location: location
+    tags: resourceTags
+    apiPrincipalId: identities.outputs.api.principalId
+  }
+}
+
+module network './modules/network.bicep' = {
+  name: 'network'
+  params: {
+    name: names.vnet
+    location: appsLocation
+    tags: resourceTags
+    addressPrefix: vnetAddressPrefix
+    appsSubnetPrefix: appsSubnetPrefix
+    endpointsSubnetPrefix: endpointsSubnetPrefix
+    keyVaultId: keyVault.outputs.id
+    sqlServerId: sql.outputs.serverId
+  }
 }
 
 module health './modules/health-data-services.bicep' = if (enableFhir) {

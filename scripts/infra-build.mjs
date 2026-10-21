@@ -51,6 +51,7 @@ const modules = [
   'storage',
   'service-bus',
   'key-vault',
+  'network',
   'health-data-services',
 ];
 const sources = [

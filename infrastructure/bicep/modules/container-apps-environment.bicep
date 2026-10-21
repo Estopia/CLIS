@@ -5,11 +5,15 @@ param location string
 param tags object
 param workspaceId string
 
+@description('Delegated subnet; the environment is internal only and cannot be moved later.')
+param infrastructureSubnetId string
+
 resource environment 'Microsoft.App/managedEnvironments@2026-07-01' = {
   name: name
   location: location
   tags: tags
   properties: {
+    vnetConfiguration: { infrastructureSubnetId: infrastructureSubnetId, internal: true }
     appLogsConfiguration: { destination: 'azure-monitor' }
     workloadProfiles: [
       { name: 'Consumption', workloadProfileType: 'Consumption' }
