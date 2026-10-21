@@ -225,9 +225,8 @@ no public blobs), Service Bus (no local auth), the container registry (no admin
 user, no anonymous pull), monitoring with a 1 GB daily cap and the managed
 identities deployed and were read back against the template settings. A monthly
 budget alerts at 80% and 100%. **The Container Apps environment failed twice**
-(capacity error, then a provisioning timeout) and was deleted; no apps run. The
-templates were deployed with placeholder images, and the repository parameter
-file still names `westeurope`.
+(capacity error, then a provisioning timeout) and was deleted; no apps ran at that
+point. This was resolved on 21 October 2026 (see the last section).
 
 A separate Azure SQL Database server (Entra-only, one operator firewall rule)
 holds only synthetic test databases. The operator's public address is dynamic, so
@@ -279,3 +278,28 @@ matrix itself was correct, so the test now accepts either number for that one
 statement and keeps 229 for all data changes. Not verified: a classic SQL Server,
 assignment of the roles to a deployed identity, a production key wrapper and any
 live sign-in.
+
+## Container Apps In France Central On 21 October 2026
+
+The Container Apps environment could not be created in `germanywestcentral`, even
+as an empty probe with no logging, so the cause is regional capacity and not the
+template. Empty probes succeeded in Sweden Central, North Europe, France Central,
+Spain Central, Italy North and Poland Central; the Workload Profile variant that
+the template uses was confirmed in France Central and Sweden Central. A new
+`appsLocation` parameter places only the environment and the two apps in
+`francecentral`, nearest to the main region. Everything else stays in
+`germanywestcentral`, so the resource names are unchanged and the `what-if` showed
+only four creations and no deletions. Both regions are in the EU. The probe
+resource group was deleted afterwards.
+
+The API and Worker images were built by ACR cloud build from a clean export of
+commit `99d28c9`, not from the working tree, and tagged with that hash. After the
+deployment both apps report `Healthy` and `Running`, pull their images with their
+managed identities, and the logs show the API listening on port 8080 and the
+Worker ready. The API has no external ingress, so no request was sent to it from
+outside. Persistence, observability and messaging are disabled in the app
+settings, and no database role is assigned to either identity. The apps are
+therefore a running bootstrap, not a connected system. Not verified: reaching the
+API's `/health` endpoint from inside the environment beyond the platform's own
+probes, cross-region latency to the main region, and any behaviour with real
+configuration.

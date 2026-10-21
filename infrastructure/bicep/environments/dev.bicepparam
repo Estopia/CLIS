@@ -8,8 +8,9 @@ param sqlAdminGroupName = readEnvironmentVariable('CLIS_SQL_ADMIN_GROUP_NAME')
 param sqlAdminGroupObjectId = readEnvironmentVariable('CLIS_SQL_ADMIN_GROUP_OBJECT_ID')
 
 param environment = 'dev'
-param location = 'westeurope'
-param regionCode = 'weu'
+param location = 'germanywestcentral'
+param appsLocation = 'francecentral'
+param regionCode = 'gwc'
 param projectName = 'clis'
 param tags = { purpose: 'bootstrap', sizing: 'illustrative' }
 param sqlSku = { name: 'Basic', tier: 'Basic', capacity: 5 }

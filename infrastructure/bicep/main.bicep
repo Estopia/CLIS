@@ -7,6 +7,9 @@ param environment string
 
 param location string = resourceGroup().location
 
+@description('Region of the Container Apps environment and apps; set it only when the main region lacks capacity.')
+param appsLocation string = location
+
 @minLength(1)
 @maxLength(8)
 param projectName string = 'clis'
@@ -148,7 +151,7 @@ module appEnvironment './modules/container-apps-environment.bicep' = {
   name: 'container-apps-environment'
   params: {
     name: names.appEnvironment
-    location: location
+    location: appsLocation
     tags: resourceTags
     workspaceId: monitoring.outputs.workspaceId
   }
@@ -159,7 +162,7 @@ module apps './modules/container-apps.bicep' = {
   params: {
     apiName: names.api
     workerName: names.worker
-    location: location
+    location: appsLocation
     tags: resourceTags
     environmentId: appEnvironment.outputs.id
     registryServer: registry.outputs.loginServer

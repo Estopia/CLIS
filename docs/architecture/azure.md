@@ -31,7 +31,7 @@ Role assignments belong at the narrowest useful resource/queue scope, with deter
 
 ## Environments, Names and Parameters
 
-The examples cover `dev`, `test`, `staging` and `prod`. Names combine project, environment, region and resource kind where supported. ACR/storage names require normalisation and deterministic uniqueness; names are not guaranteed available by compilation. Tags carry project/environment context without patient information. The illustrative default region is `westeurope`, not a residency or capacity guarantee.
+The examples cover `dev`, `test`, `staging` and `prod`. Names combine project, environment, region and resource kind where supported. ACR/storage names require normalisation and deterministic uniqueness; names are not guaranteed available by compilation. Tags carry project/environment context without patient information. The illustrative default region is `westeurope`, not a residency or capacity guarantee. The `dev` example uses `germanywestcentral` with the Container Apps environment in `francecentral` (`appsLocation`), because the main region could not create one; both are in the EU.
 
 Parameters include location/naming/tags, API/Worker image references, SQL/Service Bus/ACR SKU, scaling and CPU/memory, optional FHIR, SQL Entra administrator display name/object ID and explicit network exposure. Environment examples obtain required administrator/image values from environment variables rather than real or all-zero identifiers. `CLIS_API_IMAGE` and `CLIS_WORKER_IMAGE` are future usable image references, not images this bootstrap builds or publishes.
 

@@ -47,7 +47,10 @@ have independent name spaces. Global availability remains unverified.
 
 Tags merge caller values with authoritative `project`, `environment` and
 `managedBy: bicep` tags. The region label is not a location selector; examples use
-`westeurope`/`weu`. Regional availability, data residency and organisational policy
+`westeurope`/`weu`, except `dev`, which names `germanywestcentral`/`gwc` and places
+only the Container Apps environment and apps in `francecentral` through
+`appsLocation` because the main region lacked capacity. Regional availability,
+data residency and organisational policy
 need separate decisions.
 
 ## Parameters And Environment Values
