@@ -12,6 +12,7 @@ builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
 builder.Services.AddSingleton<SystemInfoService>();
 builder.Services.AddClisInfrastructure(builder.Configuration);
+builder.Services.AddClisApiKeyWrapping(builder.Configuration, builder.Environment);
 builder.Services.AddClisAccessSessionStore(builder.Configuration);
 builder.Services.AddClisAccessControl();
 builder.Services.AddClisAccessStore();
